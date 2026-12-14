@@ -101,3 +101,12 @@ test('difficulty changes detection, hearing, and stun duration',()=>{
   stepEnemy(stunned,3.1,world);
   assert.equal(stunned.state,'stunned');
 });
+
+test('crouching shortens enemy detection distance without disabling point-blank spotting',()=>{
+  const standing=enemy();
+  assert.equal(stepEnemy(standing,.1,{...world,pz:3.5}).spotted,true);
+  const sneaking=enemy();
+  assert.equal(stepEnemy(sneaking,.1,{...world,pz:3.5,crouching:true}).spotted,false);
+  const pointBlank=enemy();
+  assert.equal(stepEnemy(pointBlank,.1,{...world,pz:1,crouching:true}).spotted,true);
+});

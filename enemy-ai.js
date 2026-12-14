@@ -26,7 +26,8 @@ export function stepEnemy(enemy,dt,env) {
   const d=distance(enemy.x,enemy.z,px,pz);
   const facing=d>0 ? ((px-enemy.x)*enemy.faceX+(pz-enemy.z)*enemy.faceZ)/d : 1;
   const sight=enemy.kind==='watcher'?7.2:enemy.kind==='listener'?4.1:5.8;
-  const sightRange=(env.blackout?sight*.48:env.flashlight?sight*1.25:sight*.72)*(env.sightScale||1)/scale;
+  const crouchFactor=env.crouching?.7:1;
+  const sightRange=(env.blackout?sight*.48:env.flashlight?sight*1.25:sight*.72)*(env.sightScale||1)*crouchFactor/scale;
   const sees=d<sightRange && (d<1.25/scale || facing>.12 || enemy.state==='chase' ||
     (enemy.kind==='watcher' && env.flashlight)) &&
     lineClear(enemy.x,enemy.z,px,pz);
