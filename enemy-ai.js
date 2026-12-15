@@ -31,7 +31,7 @@ export function stepEnemy(enemy,dt,env) {
   const sees=d<sightRange && (d<1.25/scale || facing>.12 || enemy.state==='chase' ||
     (enemy.kind==='watcher' && env.flashlight)) &&
     lineClear(enemy.x,enemy.z,px,pz);
-  let spotted=false,attacked=false;
+  let spotted=false,attacked=false,frozen=false,bangedDoor=null;
 
   function moveToward(x,z,speed) {
     const dx=x-enemy.x,dz=z-enemy.z,len=Math.hypot(dx,dz);
@@ -64,8 +64,30 @@ export function stepEnemy(enemy,dt,env) {
   if(enemy.state==='stunned') {
     enemy.stun-=dt;
     if(enemy.stun<=0) {enemy.stun=0;enemy.state='search';enemy.searchTime=3;enemy.path=[];}
-    return {spotted,attacked};
+    return {spotted,attacked,frozen,bangedDoor};
   }
+
+  // Weeping-Watcher horror rule: freezes eerily when stared at directly in light, surges when player looks away
+  if(enemy.kind==='watcher' && env.playerLookingAt && env.playerLookingAt(enemy)) {
+    enemy.faceX=(px-enemy.x)/(d||1);enemy.faceZ=(pz-enemy.z)/(d||1);
+    if(sees && enemy.state!=='chase' && enemy.state!=='alert') {
+      enemy.state='chase';enemy.memory=6;enemy.lastKnown={x:Math.round(px),z:Math.round(pz)};spotted=true;
+    } else if(enemy.state==='chase') {
+      enemy.memory=6;enemy.lastKnown={x:Math.round(px),z:Math.round(pz)};
+    }
+    return {spotted,attacked:false,frozen:true,bangedDoor:null};
+  }
+
+  // Closed fire doors stall chasing/investigating enemies until they bash them open
+  if(env.closedDoors?.length && (enemy.state==='chase' || enemy.state==='investigate' || enemy.state==='search')) {
+    const blockingDoor=env.closedDoors.find(door=>distance(enemy.x,enemy.z,door.x,door.z)<1.15/scale);
+    if(blockingDoor) {
+      enemy.faceX=(blockingDoor.x-enemy.x)/(distance(enemy.x,enemy.z,blockingDoor.x,blockingDoor.z)||1);
+      enemy.faceZ=(blockingDoor.z-enemy.z)/(distance(enemy.x,enemy.z,blockingDoor.x,blockingDoor.z)||1);
+      return {spotted,attacked:false,frozen:false,bangedDoor:blockingDoor};
+    }
+  }
+
   if(enemy.kind==='warden' && env.exitReady && env.exit && enemy.state==='patrol') {
     enemy.state='guard';enemy.path=[];enemy.think=0;
   }
@@ -90,11 +112,12 @@ export function stepEnemy(enemy,dt,env) {
     if(enemy.alertTime<=0) {enemy.state='chase';enemy.memory=4.5;enemy.think=0;}
   }
 
+  const watcherRush=enemy.kind==='watcher'?1.38:1;
   if(enemy.state==='chase') {
     if(sees) enemy.memory=4.5;
     else enemy.memory-=dt;
     if(enemy.memory<=0) {enemy.state='search';enemy.searchTime=4;enemy.path=[];}
-    else if(sees && d<2.4/scale) {enemy.path=[];moveToward(px,pz,2.75*(env.speedScale||1)/scale);}
+    else if(sees && d<2.4/scale) {enemy.path=[];moveToward(px,pz,2.75*watcherRush*(env.speedScale||1)/scale);}
     else {
       if(!sees && enemy.lastKnown && enemy.learnedRoutes?.size) {
         const prefix=`${enemy.lastKnown.x},${enemy.lastKnown.z}>`;
@@ -106,7 +129,7 @@ export function stepEnemy(enemy,dt,env) {
         }
       }
       if(enemy.think<=0) {enemy.think=.35;setPath(enemy.lastKnown);}
-      followPath(2.5*(env.speedScale||1)/scale);
+      followPath(2.5*watcherRush*(env.speedScale||1)/scale);
     }
   } else if(enemy.state==='guard') {
     if(enemy.think<=0) {enemy.think=1;setPath(env.guardPost||env.exit);}
@@ -138,5 +161,5 @@ export function stepEnemy(enemy,dt,env) {
       distance(enemy.x,enemy.z,px,pz)<.68/scale && enemy.attack<=0) {
     enemy.attack=1.4;enemy.state='search';enemy.searchTime=2;enemy.path=[];attacked=true;
   }
-  return {spotted,attacked};
+  return {spotted,attacked,frozen,bangedDoor};
 }

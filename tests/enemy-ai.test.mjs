@@ -110,3 +110,14 @@ test('crouching shortens enemy detection distance without disabling point-blank 
   const pointBlank=enemy();
   assert.equal(stepEnemy(pointBlank,.1,{...world,pz:1,crouching:true}).spotted,true);
 });
+
+test('watcher freezes while directly watched and stops to bang closed fire doors',()=>{
+  const watcher=enemy();watcher.kind='watcher';watcher.state='chase';watcher.memory=5;watcher.z=2;
+  const startZ=watcher.z;
+  const looked=stepEnemy(watcher,.2,{...world,playerLookingAt:()=>true});
+  assert.equal(looked.frozen,true);
+  assert.equal(watcher.z,startZ);
+  const door={x:0,z:2.5};
+  const blocked=stepEnemy(watcher,.2,{...world,playerLookingAt:()=>false,closedDoors:[door]});
+  assert.equal(blocked.bangedDoor,door);
+});

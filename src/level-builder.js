@@ -163,6 +163,201 @@ export function createHidingLocker() {
   return group;
 }
 
+/* Interactive heavy industrial fire door placed inside a corridor frame */
+export function createFireDoor(CELL) {
+  const group = new THREE.Group();
+  const frameMat = new THREE.MeshStandardMaterial({ color: 0x3b382c, roughness: 0.6, metalness: 0.55 });
+  const doorMat = new THREE.MeshStandardMaterial({ color: 0x5c372d, roughness: 0.62, metalness: 0.45 });
+  const barMat = new THREE.MeshStandardMaterial({ color: 0xb8ad86, roughness: 0.35, metalness: 0.78 });
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0x16221e, roughness: 0.15, metalness: 0.4, transparent: true, opacity: 0.65 });
+
+  // Outer door surround frame bridging the corridor cell width
+  const sideW = Math.max(0.16, (CELL - 1.18) * 0.5);
+  for (const dir of [-1, 1]) {
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(sideW, 2.95, 0.24), frameMat);
+    pillar.position.set(dir * (0.59 + sideW * 0.5), 1.475, 0);
+    pillar.castShadow = true;
+    pillar.receiveShadow = true;
+    group.add(pillar);
+  }
+  const header = new THREE.Mesh(new THREE.BoxGeometry(CELL, 0.58, 0.24), frameMat);
+  header.position.set(0, 2.71, 0);
+  header.castShadow = true;
+  group.add(header);
+
+  // Hinged swinging steel door leaf (hinge on left side x = -0.58)
+  const pivot = new THREE.Group();
+  pivot.position.set(-0.58, 0, 0);
+  group.add(pivot);
+
+  const leaf = new THREE.Mesh(new THREE.BoxGeometry(1.16, 2.4, 0.08), doorMat);
+  leaf.position.set(0.58, 1.2, 0);
+  leaf.castShadow = true;
+  leaf.receiveShadow = true;
+  pivot.add(leaf);
+
+  // Narrow wired-glass viewport window + panic push bars on both sides
+  const win = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.52, 0.095), glassMat);
+  win.position.set(0.76, 1.56, 0);
+  pivot.add(win);
+
+  for (const zSide of [-0.065, 0.065]) {
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.065, 0.04), barMat);
+    bar.position.set(0.58, 1.05, zSide);
+    pivot.add(bar);
+  }
+
+  return { group, pivot, doorMat };
+}
+
+/* Wall-mounted emergency electrical breaker box to restore blackouts early */
+export function createBreakerBox() {
+  const group = new THREE.Group();
+  const boxMat = new THREE.MeshStandardMaterial({ color: 0x3b423b, roughness: 0.58, metalness: 0.62 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x161814, roughness: 0.7 });
+  const handleMat = new THREE.MeshStandardMaterial({ color: 0xc93b2e, roughness: 0.45, metalness: 0.35 });
+
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.74, 0.16), boxMat);
+  body.castShadow = true;
+  body.receiveShadow = true;
+  group.add(body);
+
+  const panel = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.56, 0.03), darkMat);
+  panel.position.set(0, -0.02, 0.08);
+  group.add(panel);
+
+  const lampMat = new THREE.MeshBasicMaterial({ color: 0x4bffb0 });
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 8), lampMat);
+  lamp.position.set(-0.14, 0.25, 0.095);
+  group.add(lamp);
+
+  // Pullable lever pivot
+  const lever = new THREE.Group();
+  lever.position.set(0.14, 0.06, 0.09);
+  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.24, 8), darkMat);
+  arm.position.set(0, 0.1, 0.04);
+  arm.rotation.x = 0.3;
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.045, 0.045), handleMat);
+  grip.position.set(0, 0.21, 0.08);
+  lever.add(arm, grip);
+  group.add(lever);
+
+  const light = new THREE.PointLight(0x4bffb0, 1.4, 4.5, 2);
+  light.position.set(0, 0.25, 0.28);
+  group.add(light);
+
+  return { group, lever, lampMat, light };
+}
+
+/* Iconic Backrooms Almond Water bottle pickup (heals HP, clears fear, grants adrenaline sprint) */
+export function createAlmondWaterPickup(softGlowTex) {
+  const group = new THREE.Group();
+  const bottleMat = new THREE.MeshStandardMaterial({
+    color: 0xa8e6ff,
+    emissive: 0x164a5c,
+    emissiveIntensity: 0.55,
+    roughness: 0.16,
+    metalness: 0.12,
+  });
+  const capMat = new THREE.MeshStandardMaterial({ color: 0xd8dce0, roughness: 0.3, metalness: 0.7 });
+  const labelMat = new THREE.MeshStandardMaterial({ color: 0xe8e1c5, roughness: 0.7 });
+
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.072, 0.22, 12), bottleMat);
+  body.position.y = 0.24;
+  group.add(body);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.064, 0.08, 12), bottleMat);
+  neck.position.y = 0.39;
+  group.add(neck);
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.03, 10), capMat);
+  cap.position.y = 0.445;
+  group.add(cap);
+  const label = new THREE.Mesh(new THREE.CylinderGeometry(0.071, 0.073, 0.085, 12, 1, true), labelMat);
+  label.position.y = 0.23;
+  group.add(label);
+
+  const glow = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.7, 0.7),
+    new THREE.MeshBasicMaterial({
+      map: softGlowTex,
+      color: 0x6ae2ff,
+      transparent: true,
+      opacity: 0.5,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    })
+  );
+  glow.rotation.x = -Math.PI / 2;
+  glow.position.y = 0.025;
+  group.add(glow);
+  return group;
+}
+
+/* Throwable chemical glowstick (light beacon + maze breadcrumb + sound lure) */
+export function createGlowstickMesh(colorHex = 0x52ffbb, withLight = true) {
+  const group = new THREE.Group();
+  const tubeMat = new THREE.MeshBasicMaterial({ color: colorHex });
+  const capMat = new THREE.MeshStandardMaterial({ color: 0x161816, roughness: 0.6 });
+
+  const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.22, 8), tubeMat);
+  tube.rotation.z = Math.PI / 2;
+  group.add(tube);
+
+  for (const x of [-0.115, 0.115]) {
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.025, 8), capMat);
+    cap.rotation.z = Math.PI / 2;
+    cap.position.x = x;
+    group.add(cap);
+  }
+
+  let light = null;
+  if (withLight) {
+    light = new THREE.PointLight(colorHex, 2.6, 6.2, 1.8);
+    light.position.y = 0.14;
+    group.add(light);
+  }
+  return { group, light };
+}
+
+/* Collectible survivor archive dossier/cassette note on the carpet */
+export function createArchiveNotePickup(softGlowTex) {
+  const group = new THREE.Group();
+  const folderMat = new THREE.MeshStandardMaterial({
+    color: 0xd9c88c,
+    emissive: 0x3b3114,
+    emissiveIntensity: 0.5,
+    roughness: 0.85,
+  });
+  const tapeMat = new THREE.MeshStandardMaterial({ color: 0x22231e, roughness: 0.5, metalness: 0.3 });
+
+  const sheet = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.018, 0.36), folderMat);
+  sheet.position.y = 0.03;
+  sheet.rotation.y = 0.25;
+  group.add(sheet);
+
+  const tape = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.026, 0.09), tapeMat);
+  tape.position.set(0.04, 0.052, -0.02);
+  tape.rotation.y = -0.3;
+  group.add(tape);
+
+  const glow = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.72, 0.72),
+    new THREE.MeshBasicMaterial({
+      map: softGlowTex,
+      color: 0xffe082,
+      transparent: true,
+      opacity: 0.44,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    })
+  );
+  glow.rotation.x = -Math.PI / 2;
+  glow.position.y = 0.018;
+  group.add(glow);
+  return group;
+}
+
 /* Industrial reinforced Level 0 exit door with hazard threshold, glowing EXIT box, and 3 rescue lamps */
 export function buildIndustrialExit(world, exit, approach, CELL, GOAL) {
   const portal = new THREE.Group();

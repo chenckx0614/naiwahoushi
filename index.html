@@ -344,6 +344,52 @@
     transition: width 0.06s linear;
   }
 
+  /* 柜内屏息氧气 & 暴露预警条 */
+  #br-breath-hud {
+    position: absolute; z-index: 9; left: 50%; top: 24%;
+    transform: translate(-50%, -6px); width: min(320px, 84vw);
+    padding: 11px 16px; border: 1px solid rgba(255, 92, 76, 0.55);
+    background: rgba(14, 7, 6, 0.88); backdrop-filter: blur(6px);
+    text-align: center; pointer-events: none;
+    opacity: 0; transition: opacity 0.2s ease, transform 0.2s ease;
+  }
+  #br-breath-hud.show { opacity: 1; transform: translate(-50%, 0); }
+  #br-breath-hud.danger { border-color: var(--danger); box-shadow: 0 0 28px rgba(255,60,45,0.35); animation: blink 0.7s infinite; }
+  #br-breath-text { font: 800 12px var(--sans); letter-spacing: 0.08em; color: #ffcdc5; }
+  .breath-track { margin-top: 8px; height: 6px; background: rgba(255,255,255,0.14); overflow: hidden; }
+  #br-breath-fill { width: 100%; height: 100%; background: linear-gradient(90deg, #5be6ff, #e4f8ff); transition: width 0.08s linear; }
+  .exposure-track { margin-top: 4px; height: 3px; background: rgba(255,70,55,0.18); overflow: hidden; }
+  #br-exposure-fill { width: 0%; height: 100%; background: var(--danger); transition: width 0.08s linear; }
+
+  /* 幸存者档案笔记侧边滑入便签 */
+  #br-note-popup {
+    position: absolute; z-index: 9; right: 26px; top: 76px; width: min(310px, 78vw);
+    padding: 14px 16px; border-left: 3px solid var(--accent);
+    background: rgba(20, 19, 12, 0.92); color: #ece2bd;
+    box-shadow: 0 16px 40px rgba(0,0,0,0.65); pointer-events: none;
+    opacity: 0; transform: translateX(18px);
+    transition: opacity 0.28s ease, transform 0.28s ease;
+  }
+  #br-note-popup.show { opacity: 1; transform: translateX(0); }
+  #br-note-title { font: 800 11px var(--mono); letter-spacing: 0.14em; color: var(--accent); margin-bottom: 6px; }
+  #br-note-body { font: 400 12px/1.7 var(--sans); color: #dcd2ae; }
+
+  /* 肾上腺素稳态光效（饮用杏仁水后 10 秒） */
+  #backrooms-screen.adrenaline .br-viewfinder::before { opacity: 0.62; filter: drop-shadow(0 0 6px #5be6ff); }
+  #backrooms-screen.adrenaline #br-stamina-bar { background: linear-gradient(90deg, #4ae8ff, #88ffd8); box-shadow: 0 0 10px rgba(74,232,255,0.7); }
+
+  /* 结算卡片档案评估印章 */
+  #br-mask-grade {
+    padding: 4px 14px; border: 2px solid var(--accent); color: var(--accent);
+    font: 900 15px var(--mono); letter-spacing: 0.24em;
+    transform: rotate(-4deg); margin: 2px 0 4px;
+    box-shadow: 0 0 18px rgba(232,207,122,0.18);
+  }
+  #br-mask-grade.hide { display: none; }
+  #br-mask-grade[data-rank="S"] { border-color: #ffe066; color: #ffe066; box-shadow: 0 0 24px rgba(255,224,102,0.38); }
+  #br-mask-grade[data-rank="A"] { border-color: #5bf2b3; color: #5bf2b3; }
+  #br-mask-grade[data-rank="D"] { border-color: var(--danger); color: #ff7e72; }
+
   /* 中心动态准星 */
   #br-crosshair {
     position: absolute; z-index: 5; left: 50%; top: 50%;
@@ -547,7 +593,9 @@
   }
 
   /* ---- 5. 移动端触控组件（仅触屏局内显示） ---- */
-  #br-j, #br-fire, #br-run, #br-crouch-touch, #br-e-touch, #br-q-touch, #br-r-touch { display: none; pointer-events: auto; touch-action: none; }
+  #br-j, #br-fire, #br-run, #br-crouch-touch, #br-e-touch, #br-breath-touch, #br-q-touch, #br-r-touch, #br-g-touch, #br-h-touch {
+    display: none; pointer-events: auto; touch-action: none;
+  }
   #br-j {
     position: fixed; left: 16px; bottom: 16px; z-index: 10; width: 136px; height: 136px;
   }
@@ -562,26 +610,29 @@
     background: radial-gradient(circle at 35% 35%, #f7ebbd, #bca65b);
     box-shadow: 0 4px 16px rgba(0,0,0,0.45);
   }
-  #br-fire, #br-run, #br-crouch-touch, #br-e-touch, #br-q-touch, #br-r-touch {
+  #br-fire, #br-run, #br-crouch-touch, #br-e-touch, #br-breath-touch, #br-q-touch, #br-r-touch, #br-g-touch, #br-h-touch {
     position: fixed; z-index: 10; border-radius: 50%; cursor: pointer;
     border: 1px solid rgba(232,207,122,0.55); background: rgba(14,15,10,0.68);
     color: var(--ink); backdrop-filter: blur(4px);
     -webkit-tap-highlight-color: transparent;
   }
   #br-fire {
-    right: 22px; bottom: 24px; width: 70px; height: 70px; font-size: 26px;
+    right: 22px; bottom: 24px; width: 68px; height: 68px; font-size: 25px;
     box-shadow: 0 0 20px rgba(232,207,122,0.22);
   }
-  #br-run { right: 102px; bottom: 24px; width: 50px; height: 50px; font-size: 22px; }
-  #br-crouch-touch { right: 98px; bottom: 84px; width: 46px; height: 46px; font: 700 10px var(--sans); }
-  #br-q-touch { right: 24px; bottom: 104px; width: 46px; height: 46px; font: 700 10px var(--sans); }
-  #br-r-touch { right: 158px; bottom: 32px; width: 44px; height: 44px; font: 700 10px var(--sans); }
-  #br-e-touch {
-    left: 50%; bottom: 28px; transform: translateX(-50%);
-    width: auto; height: 44px; padding: 0 20px; border-radius: 22px;
-    border-color: var(--safe); background: rgba(12, 38, 28, 0.86); color: #baffdf;
+  #br-run { right: 98px; bottom: 24px; width: 48px; height: 48px; font-size: 20px; }
+  #br-crouch-touch { right: 96px; bottom: 80px; width: 44px; height: 44px; font: 700 10px var(--sans); }
+  #br-q-touch { right: 24px; bottom: 100px; width: 44px; height: 44px; font: 700 10px var(--sans); }
+  #br-r-touch { right: 152px; bottom: 28px; width: 42px; height: 42px; font: 700 10px var(--sans); }
+  #br-g-touch { right: 150px; bottom: 80px; width: 42px; height: 42px; font: 700 10px var(--sans); color: #8affce; }
+  #br-h-touch { right: 200px; bottom: 28px; width: 42px; height: 42px; font: 700 10px var(--sans); color: #8ee7ff; }
+  #br-e-touch, #br-breath-touch {
+    left: 50%; transform: translateX(-50%);
+    width: auto; height: 42px; padding: 0 20px; border-radius: 22px;
     font: 800 12px var(--sans); letter-spacing: 0.08em;
   }
+  #br-e-touch { bottom: 24px; border-color: var(--safe); background: rgba(12, 38, 28, 0.88); color: #baffdf; }
+  #br-breath-touch { bottom: 74px; border-color: var(--danger); background: rgba(48, 12, 10, 0.9); color: #ffd4ce; }
   #br-crouch-touch.active { border-color: var(--safe); color: #a7ffda; background: rgba(16,42,32,0.84); }
   @media (pointer: coarse) {
     #backrooms-screen.playing #br-j,
@@ -589,8 +640,11 @@
     #backrooms-screen.playing #br-run,
     #backrooms-screen.playing #br-crouch-touch,
     #backrooms-screen.playing #br-q-touch,
-    #backrooms-screen.playing #br-r-touch { display: flex; align-items: center; justify-content: center; }
-    #backrooms-screen.playing #br-e-touch.available { display: flex; align-items: center; justify-content: center; }
+    #backrooms-screen.playing #br-r-touch,
+    #backrooms-screen.playing #br-g-touch,
+    #backrooms-screen.playing #br-h-touch { display: flex; align-items: center; justify-content: center; }
+    #backrooms-screen.playing #br-e-touch.available,
+    #backrooms-screen.playing #br-breath-touch.available { display: flex; align-items: center; justify-content: center; }
     #backrooms-screen.playing #br-j { display: block; }
   }
 
@@ -655,10 +709,10 @@
         <div class="lobby-sub">THE BACKROOMS · LEVEL 0</div>
         <p class="lobby-desc">荧光灯在潮湿的走廊尽头永不停歇地嗡鸣。潜入未知空间，找回 3 只失踪的奶鼠，利用潜行、手电与牛奶躲过巡逻的黑化奶蛋。</p>
         <div class="lobby-meta">
+          <span><b>E</b> 躲柜 / 甩门 / 拉闸</span>
+          <span><b>G</b> 荧光棒路标</span>
+          <span><b>H</b> 杏仁水回血</span>
           <span><b>Q</b> 声呐扫描</span>
-          <span><b>E</b> 躲铁皮柜 / 救奶鼠</span>
-          <span><b>R</b> 摇充手电</span>
-          <span><b>C</b> 蹲伏潜行</span>
         </div>
 
         <fieldset class="lobby-difficulty">
@@ -703,7 +757,7 @@
     </div>
 
     <div class="lobby-bar bottom">
-      <span>WASD 移动 · C 潜行 · Q 声呐 · E 躲柜/救鼠 · R 充电 · F 手电</span>
+      <span>WASD 移动 · C 潜行 · Q 声呐 · E 躲柜/甩门/拉闸 · G 荧光棒 · H 杏仁水 · R 充手电</span>
       <span>STEREO AUDIO RECOMMENDED</span>
     </div>
   </div>
@@ -742,6 +796,17 @@
 
     <div id="br-toast" role="status"></div>
 
+    <div id="br-breath-hud" role="status">
+      <div id="br-breath-text">按住【空格】屏住呼吸！</div>
+      <div class="breath-track"><div id="br-breath-fill"></div></div>
+      <div class="exposure-track"><div id="br-exposure-fill"></div></div>
+    </div>
+
+    <div id="br-note-popup" role="note">
+      <div id="br-note-title">档案碎片</div>
+      <div id="br-note-body"></div>
+    </div>
+
     <div id="br-interact" role="status">
       <div id="br-interact-text">E · 互动</div>
       <div class="interact-track"><div id="br-interact-fill"></div></div>
@@ -776,7 +841,9 @@
     </div>
 
     <div class="cam-bottom-right">
-      <button id="br-sonar-btn" class="chip-btn" type="button">Q · 声呐扫描</button>
+      <button id="br-almond-btn" class="chip-btn" type="button">H · 杏仁水 (1)</button>
+      <button id="br-glow-btn" class="chip-btn" type="button">G · 荧光棒 (4)</button>
+      <button id="br-sonar-btn" class="chip-btn" type="button">Q · 声呐</button>
       <button id="br-crouch" class="chip-btn" type="button" aria-pressed="false">C · 站立</button>
       <button id="br-flashlight" class="chip-btn" type="button" aria-pressed="true">F · 手电开</button>
     </div>
@@ -786,6 +853,7 @@
       <div class="mask-card">
         <div id="br-mask-kicker">TAPE 001 // READY TO PLAY</div>
         <h2 id="br-mask-title">LEVEL 0 · 准备接入</h2>
+        <div id="br-mask-grade" class="hide">RANK S</div>
         <p id="br-msg">救出 3 只失踪奶鼠并撤离。</p>
         <div id="br-mask-stats" class="hide"></div>
         <div class="br-progress hide" id="br-load" role="progressbar" aria-label="关卡资源加载进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
@@ -802,7 +870,10 @@
 
     <!-- 移动端触控 -->
     <div id="br-j"><div id="br-jk"></div></div>
+    <button id="br-breath-touch" type="button">按住屏息</button>
     <button id="br-e-touch" type="button">按住 / 点击互动</button>
+    <button id="br-h-touch" type="button" title="饮用杏仁水">杏仁</button>
+    <button id="br-g-touch" type="button" title="投掷荧光棒">荧光</button>
     <button id="br-r-touch" type="button" title="手摇充电">充电</button>
     <button id="br-q-touch" type="button" title="声呐扫描">声呐</button>
     <button id="br-crouch-touch" type="button" title="蹲伏潜行">潜行</button>

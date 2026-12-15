@@ -258,6 +258,138 @@ export function createGameAudio() {
       return;
     }
 
+    // Fire door open / slam / monster bang / latch break
+    if (name === 'doorOpen' || name === 'doorSlam' || name === 'doorBang' || name === 'doorBreak') {
+      const osc = context.createOscillator(), gain = context.createGain();
+      const isHeavy = name === 'doorSlam' || name === 'doorBang' || name === 'doorBreak';
+      osc.type = name === 'doorBreak' ? 'sawtooth' : isHeavy ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(name === 'doorOpen' ? 185 : name === 'doorBreak' ? 210 : 128, now);
+      osc.frequency.exponentialRampToValueAtTime(name === 'doorOpen' ? 92 : 28, now + (name === 'doorBreak' ? 0.42 : 0.24));
+      gain.gain.setValueAtTime(name === 'doorOpen' ? 0.1 : name === 'doorBreak' ? 0.34 : 0.26, now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + (name === 'doorBreak' ? 0.46 : 0.28));
+      osc.connect(gain);
+      const panner = connectWithPan(gain, pan);
+      osc.start(now); osc.stop(now + 0.48);
+      osc.onended = () => { osc.disconnect(); gain.disconnect(); panner?.disconnect(); };
+      return;
+    }
+
+    // Emergency electrical breaker throw + power surge
+    if (name === 'breakerPull') {
+      const osc = context.createOscillator(), gain = context.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(75, now);
+      osc.frequency.exponentialRampToValueAtTime(220, now + 0.35);
+      gain.gain.setValueAtTime(0.18, now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
+      osc.connect(gain); gain.connect(master);
+      osc.start(now); osc.stop(now + 0.48);
+      osc.onended = () => { osc.disconnect(); gain.disconnect(); };
+      return;
+    }
+
+    // Glowstick snap + plastic clink
+    if (name === 'glowstick') {
+      for (const [delay, f] of [[0, 1950], [0.055, 2500], [0.24, 980]]) {
+        const osc = context.createOscillator(), gain = context.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(f, now + delay);
+        osc.frequency.exponentialRampToValueAtTime(f * 0.4, now + delay + 0.045);
+        gain.gain.setValueAtTime(0.08, now + delay);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + 0.055);
+        osc.connect(gain);
+        const panner = connectWithPan(gain, pan);
+        osc.start(now + delay); osc.stop(now + delay + 0.06);
+        osc.onended = () => { osc.disconnect(); gain.disconnect(); panner?.disconnect(); };
+      }
+      return;
+    }
+
+    // Almond water calming sip + clarity chime
+    if (name === 'almond') {
+      for (const [delay, f] of [[0, 440], [0.09, 554], [0.18, 660]]) {
+        const osc = context.createOscillator(), gain = context.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f, now + delay);
+        gain.gain.setValueAtTime(0.0001, now + delay);
+        gain.gain.exponentialRampToValueAtTime(0.09, now + delay + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + 0.32);
+        osc.connect(gain); gain.connect(master);
+        osc.start(now + delay); osc.stop(now + delay + 0.35);
+        osc.onended = () => { osc.disconnect(); gain.disconnect(); };
+      }
+      return;
+    }
+
+    // Eerie bone/neck crack when Weeping Watcher freezes mid-stare
+    if (name === 'boneCrack') {
+      for (const [delay, f] of [[0, 920], [0.045, 580], [0.095, 1280]]) {
+        const osc = context.createOscillator(), gain = context.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(f, now + delay);
+        osc.frequency.exponentialRampToValueAtTime(140, now + delay + 0.032);
+        gain.gain.setValueAtTime(0.095, now + delay);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + 0.038);
+        osc.connect(gain);
+        const panner = connectWithPan(gain, pan);
+        osc.start(now + delay); osc.stop(now + delay + 0.042);
+        osc.onended = () => { osc.disconnect(); gain.disconnect(); panner?.disconnect(); };
+      }
+      return;
+    }
+
+    // High-pitched horror tinnitus ringing under intense fear
+    if (name === 'tinnitus') {
+      const osc = context.createOscillator(), gain = context.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(3420, now);
+      osc.frequency.linearRampToValueAtTime(3280, now + 1.6);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(0.028, now + 0.25);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.7);
+      osc.connect(gain); gain.connect(master);
+      osc.start(now); osc.stop(now + 1.75);
+      osc.onended = () => { osc.disconnect(); gain.disconnect(); };
+      return;
+    }
+
+    // Breath hold / gasp / suffocating cough inside locker
+    if (name === 'breathHold' || name === 'gasp' || name === 'cough') {
+      const buf = getNoiseBuffer();
+      if (!buf) return;
+      const src = context.createBufferSource(); src.buffer = buf;
+      const filter = context.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = name === 'cough' ? 780 : name === 'gasp' ? 1200 : 620;
+      filter.Q.value = name === 'cough' ? 2.5 : 4.5;
+      const gain = context.createGain();
+      const dur = name === 'cough' ? 0.28 : name === 'gasp' ? 0.36 : 0.22;
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(name === 'cough' ? 0.24 : 0.09, now + 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      src.connect(filter); filter.connect(gain); gain.connect(master);
+      src.start(now); src.stop(now + dur + 0.03);
+      src.onended = () => { src.disconnect(); filter.disconnect(); gain.disconnect(); };
+      return;
+    }
+
+    // Archive paper rustle
+    if (name === 'note') {
+      const buf = getNoiseBuffer();
+      if (!buf) return;
+      const src = context.createBufferSource(); src.buffer = buf;
+      const filter = context.createBiquadFilter();
+      filter.type = 'highpass'; filter.frequency.value = 1800;
+      const gain = context.createGain();
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(0.08, now + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+      src.connect(filter); filter.connect(gain); gain.connect(master);
+      src.start(now); src.stop(now + 0.2);
+      src.onended = () => { src.disconnect(); filter.disconnect(); gain.disconnect(); };
+      return;
+    }
+
     // Hand-crank flashlight ratchet click
     if (name === 'crank') {
       const osc = context.createOscillator(), gain = context.createGain();

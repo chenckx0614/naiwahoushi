@@ -15,6 +15,11 @@ import {
   createMilkPickup,
   createBatteryPickup,
   createHidingLocker,
+  createFireDoor,
+  createBreakerBox,
+  createAlmondWaterPickup,
+  createGlowstickMesh,
+  createArchiveNotePickup,
 } from './src/level-builder.js';
 import { createViewmodel, createDustSystem, createMilkSplashSystem } from './src/viewmodel.js';
 
@@ -27,10 +32,15 @@ const sonarWave = document.getElementById('br-sonar-wave');
 const flashlightButton = document.getElementById('br-flashlight');
 const crouchButton = document.getElementById('br-crouch');
 const sonarButton = document.getElementById('br-sonar-btn');
+const glowstickButton = document.getElementById('br-glow-btn');
+const almondButton = document.getElementById('br-almond-btn');
 const crouchTouchBtn = document.getElementById('br-crouch-touch');
 const interactTouchBtn = document.getElementById('br-e-touch');
+const breathTouchBtn = document.getElementById('br-breath-touch');
 const sonarTouchBtn = document.getElementById('br-q-touch');
 const crankTouchBtn = document.getElementById('br-r-touch');
+const glowTouchBtn = document.getElementById('br-g-touch');
+const almondTouchBtn = document.getElementById('br-h-touch');
 
 const N = 25;
 const CELL = 2.15;
@@ -39,6 +49,8 @@ const CROUCH_EYE = 0.74;
 const PLAYER_RADIUS = 0.22;
 const GOAL = 3;
 const MAX_MILK = 18;
+const MAX_GLOWSTICKS = 6;
+const MAX_ALMOND = 3;
 const RESCUE_DURATION = 1.65;
 
 const ui = {
@@ -60,10 +72,18 @@ const ui = {
   interact: document.getElementById('br-interact'),
   interactText: document.getElementById('br-interact-text'),
   interactFill: document.getElementById('br-interact-fill'),
+  breathHud: document.getElementById('br-breath-hud'),
+  breathText: document.getElementById('br-breath-text'),
+  breathFill: document.getElementById('br-breath-fill'),
+  exposureFill: document.getElementById('br-exposure-fill'),
+  notePopup: document.getElementById('br-note-popup'),
+  noteTitle: document.getElementById('br-note-title'),
+  noteBody: document.getElementById('br-note-body'),
   toast: document.getElementById('br-toast'),
   kicker: document.getElementById('br-mask-kicker'),
   title: document.getElementById('br-mask-title'),
   message: document.getElementById('br-msg'),
+  grade: document.getElementById('br-mask-grade'),
   stats: document.getElementById('br-mask-stats'),
   start: document.getElementById('br-start-btn'),
   tip: document.getElementById('br-tip'),
@@ -71,6 +91,27 @@ const ui = {
   loadFill: document.getElementById('br-load-fill'),
   loadPct: document.getElementById('br-load-pct'),
 };
+
+const ARCHIVE_NOTES = [
+  {
+    zhTitle: '档案碎片 #01 // 白眼异常体',
+    zhBody: '不要背对白眼睛的那个家伙！手电照着它时它会诡异僵直，发出骨节响声……倒退着拉开距离，或者直接泼牛奶震退它。',
+    enTitle: 'FILE #01 // WHITE-EYED WATCHER',
+    enBody: 'Never turn your back on the white-eyed one. Staring at it in the light freezes it in place—back away slowly or splash it with milk.',
+  },
+  {
+    zhTitle: '档案碎片 #02 // 柜内生存守则',
+    zhBody: '铁皮柜能躲避追杀，但当奶蛋贴近百叶缝隙窥视时，死死按住【空格】屏住呼吸！逃跑时也可以反手按 E 甩上走廊防火门拖住它。',
+    enTitle: 'FILE #02 // LOCKER & DOORS',
+    enBody: 'When it peers through the locker slits, HOLD SPACE to hold your breath! You can also slam corridor fire doors (E) behind you to stall it.',
+  },
+  {
+    zhTitle: '档案碎片 #03 // 物资与电路',
+    zhBody: '按 G 扔荧光棒既能在路口做路标，落地声也能把巡逻的奶蛋引开。恐惧耳鸣或受伤时按 H 喝杏仁水。大停电时找红灯配电箱拉闸恢复供电！',
+    enTitle: 'FILE #03 // SUPPLIES & POWER',
+    enBody: 'Throw glowsticks (G) to mark turns or lure patrols. Drink Almond Water (H) to heal & clear fear. Pull red breaker boxes during blackouts!',
+  },
+];
 
 const copy = {
   zh: {
@@ -82,7 +123,7 @@ const copy = {
     targetMouse: '最近奶鼠', targetExit: '绿色出口',
     introKicker: 'TAPE 001 // READY TO PLAY',
     introTitle: 'LEVEL 0 · 准备接入',
-    intro: '按 Q 声呐扫描会暴露位置，按住 E 解救奶鼠会引来奶蛋，遇险可按 E 躲进铁皮柜；注意手电电量（按住 R 可应急手摇充电）。',
+    intro: 'Q 声呐 · E 躲柜/甩门/拉闸/按住救鼠 · 柜内遇险按住空格屏息 · G 扔荧光棒 · H 喝杏仁水 · R 手摇手电。留意白眼奶蛋——别轻易背对它！',
     introButton: '开始录制 / 进入走廊',
     retry: '重新接入录像',
     resume: '继续录制',
@@ -97,16 +138,21 @@ const copy = {
     loseMsg: '黑化奶蛋截断了你的信号。整理呼吸，再试一次。',
     pauseKicker: 'TAPE PAUSED // STANDBY',
     pause: '录像暂停',
-    pauseMsg: '黑暗里好像有什么东西正在经过。',
-    tip: 'WASD 移动 · C 潜行 · Q 声呐 · E 互动/躲柜/救鼠 · R 摇充手电 · F 手电 · 点击泼奶',
-    mobileTip: '左摇杆移动 · 右侧滑屏 · 用按键交互/声呐/充电/潜行/泼奶',
-    save: '奶鼠已安全救出（{n} / 3）· 补充牛奶',
+    pauseMsg: '黑暗里有什么东西正在盯着这卷录像。',
+    tip: 'WASD 移动 · C 潜行 · Q 声呐 · E 互动/甩门/躲柜 · G 荧光棒 · H 杏仁水 · R 充手电',
+    mobileTip: '左摇杆移动 · 右侧滑屏 · 利用下方快捷按键交互、屏息、投荧光棒与饮用杏仁水',
+    save: '奶鼠已安全救出（{n} / 3）· 补充牛奶与荧光棒',
     milkPickup: '拾取遗落鲜奶 · 牛奶 +{n}',
     battPickup: '拾取备用电池 · 电量 +{n}%',
+    almondPickup: '拾取杏仁水（按 H 饮用）· 当前 {n} 瓶',
+    almondUsed: '饮用杏仁水 · 生命 +35 · 恐惧消散 · 肾上腺素冲刺 10s',
+    almondEmpty: '没有杏仁水了！留意走廊里泛青光的玻璃瓶',
+    glowEmpty: '荧光棒已用完（救出奶鼠可补充）',
+    glowThrown: '已抛出化学荧光棒 · 标记路径并吸引附近动静',
     battEmpty: '手电电量耗尽！按住 R 手摇应急充电（注意声响）',
-    crankingHint: '正在手摇充电… 声响可能引来奶蛋',
     hit: '命中奶蛋 · 暂时击退',
     spotted: '警告：黑暗中的奶蛋锁定了你！',
+    watcherFrozen: '白眼奶蛋在你注视下僵直了……倒退着离开，别背对它！',
     locked: '出口已锁定 · 需先救齐 3 只奶鼠',
     loading: '正在同步角色模型与空间音频…',
     modelError: '角色模型加载失败，请刷新页面重试。',
@@ -115,21 +161,34 @@ const copy = {
     webglError: '无法初始化 WebGL 3D 场景，请检查浏览器硬件加速设置。',
     flashOn: 'F · 手电开', flashOff: 'F · 手电关',
     crouchOn: 'C · 潜行中', crouchOff: 'C · 站立',
-    sonarReady: 'Q · 声呐扫描', sonarCd: 'Q · 充能中',
-    finalRun: '出口闸门正在升起！奶蛋正全速合围，墙体空间出现裂隙！',
-    powerOut: '警告：走廊供电正在逐排切断！',
-    powerBack: '应急电路已重连',
+    sonarReady: 'Q · 声呐', sonarCd: 'Q · 充能',
+    glowLabel: 'G · 荧光棒', almondLabel: 'H · 杏仁水',
+    finalRun: '出口闸门正在升起！全图奶蛋正全速合围，墙体空间出现裂隙！',
+    powerOut: '区域跳闸大停电！可寻找红灯配电箱拉闸恢复供电',
+    powerBack: '应急电路已恢复供电',
+    breakerPulled: '总闸已合上！灯光恢复，但巨响惊动了走廊里的东西！',
+    doorSlammed: '已反手甩上防火铁门！',
+    doorBroken: '警告：防火铁门被奶蛋撞碎了！',
     mouseCry: '{direction}传来微弱的奶鼠呼救声',
     falseCry: '{direction}传来诡异重复的鼠叫，紧接着是抓墙声…',
     wallChanged: '这面墙刚才……是这样的吗？',
     noclip: 'E · 穿过空间裂隙',
     hidePrompt: 'E · 躲进铁皮柜',
-    exitLockerPrompt: 'E · 推门离开铁皮柜（保持安静）',
+    exitLockerPrompt: 'E · 推门离开铁皮柜',
     rescuePrompt: '按住 E · 安抚并救出奶鼠（会发出声响）',
-    lockerSafe: '已躲入铁皮柜 · 透过缝隙观察外面动静',
+    breakerPrompt: 'E · 拉下应急配电总闸（恢复供电）',
+    notePrompt: 'E · 拾取前任探索者档案笔记',
+    doorClosePrompt: 'E · 反手关闭防火铁门',
+    doorOpenPrompt: 'E · 推开防火铁门',
+    lockerSafe: '已躲入铁皮柜 · 门外有动静时按住【空格】屏息',
     lockerCaught: '糟糕！奶蛋亲眼看见你钻进了柜子！',
+    breathDanger: '奶蛋就在门外！按住【空格】屏住呼吸！',
+    breathHolding: '屏住呼吸中……注意肺部氧气！',
+    breathEscaped: '险些暴露……门外的脚步声逐渐远去了',
+    breathFailed: '呼吸声暴露了你的位置！',
     secretNear: '空间监测异常：附近墙体正在闪烁',
-    sonarPinged: '声呐脉冲已发出 · 小心声响引来奶蛋',
+    sonarPinged: '声呐脉冲已发出 · 小心引怪',
+    noteFound: '已收集档案笔记（{n} / 3）',
   },
   en: {
     back: 'ARCHIVE',
@@ -140,7 +199,7 @@ const copy = {
     targetMouse: 'NEAREST MOUSE', targetExit: 'GREEN EXIT',
     introKicker: 'TAPE 001 // READY',
     introTitle: 'LEVEL 0 · STANDBY',
-    intro: 'Press Q to ping sonar (makes noise), hold E to rescue mice, hide in lockers (E), and watch flashlight battery (hold R to hand-crank).',
+    intro: 'Q sonar · E hide/slam doors/breaker/hold to rescue · Hold SPACE in lockers to hold breath · G glowstick · H almond water · R crank light.',
     introButton: 'START RECORDING',
     retry: 'REPLAY TAPE',
     resume: 'RESUME TAPE',
@@ -155,39 +214,57 @@ const copy = {
     loseMsg: 'The dark egg caught up to you. Try again.',
     pauseKicker: 'TAPE PAUSED // STANDBY',
     pause: 'TAPE PAUSED',
-    pauseMsg: 'Something is still walking in the dark.',
-    tip: 'WASD move · C crouch · Q sonar · E interact/hide/rescue · R crank light · F light · Click milk',
-    mobileTip: 'Left stick move · swipe look · use buttons to hide, ping sonar & crank light',
-    save: 'MOUSE RESCUED ({n} / 3) · MILK REFILLED',
-    milkPickup: 'FOUND SPARE MILK · +{n}',
+    pauseMsg: 'Something is watching from the dark.',
+    tip: 'WASD move · C crouch · Q sonar · E interact/doors/lockers · G glowstick · H almond water · R crank',
+    mobileTip: 'Left stick move · swipe look · use quick buttons to interact, hold breath, throw glowsticks & heal',
+    save: 'MOUSE RESCUED ({n} / 3) · MILK & GLOWSTICK GAINED',
+    milkPickup: 'SPARE MILK · +{n}',
     battPickup: 'BATTERY PACK · +{n}%',
-    battEmpty: 'FLASHLIGHT DEAD! Hold R to hand-crank (noisy)',
-    crankingHint: 'CRANKING LIGHT… NOISE MAY ATTRACT THE EGG',
+    almondPickup: 'ALMOND WATER (Press H) · {n} held',
+    almondUsed: 'ALMOND WATER · +35 HP · FEAR CLEARED · ADRENALINE 10s',
+    almondEmpty: 'No Almond Water left!',
+    glowEmpty: 'No glowsticks left!',
+    glowThrown: 'GLOWSTICK THROWN · MARKS PATH & LURES PATROLS',
+    battEmpty: 'FLASHLIGHT DEAD! Hold R to crank (noisy)',
     hit: 'EGG REPELLED',
     spotted: 'WARNING: SPOTTED IN THE DARK!',
+    watcherFrozen: 'THE WHITE-EYED ONE FROZE UNDER YOUR GAZE… BACK AWAY!',
     locked: 'EXIT LOCKED · RESCUE ALL 3 MICE FIRST',
     loading: 'LOADING 3D ASSETS & SPATIAL AUDIO…',
-    modelError: 'Failed to load character models. Please refresh.',
+    modelError: 'Failed to load character models.',
     blocked: 'BLOCKED BY WALL',
     empty: 'BOTTLE EMPTY · FIND SPARE MILK',
     webglError: 'WebGL failed to initialize.',
     flashOn: 'F · LIGHT ON', flashOff: 'F · LIGHT OFF',
     crouchOn: 'C · CROUCHING', crouchOff: 'C · STANDING',
-    sonarReady: 'Q · SONAR', sonarCd: 'Q · CHARGING',
+    sonarReady: 'Q · SONAR', sonarCd: 'Q · CD',
+    glowLabel: 'G · GLOW', almondLabel: 'H · ALMOND',
     finalRun: 'EXIT OPENING! THEY ARE CONVERGING. A WALL IS FLICKERING.',
-    powerOut: 'BREAKER TRIP · LIGHTS DYING DOWN THE HALL!',
-    powerBack: 'POWER RESTORED',
+    powerOut: 'MAJOR BLACKOUT! Pull a red breaker box to restore power',
+    powerBack: 'EMERGENCY POWER RESTORED',
+    breakerPulled: 'BREAKER PULLED! Lights back on — the noise echoed far!',
+    doorSlammed: 'FIRE DOOR SLAMMED SHUT!',
+    doorBroken: 'THE EGG BROKE THROUGH A FIRE DOOR!',
     mouseCry: 'A mouse cries {direction}.',
     falseCry: 'A repeating cry echoes {direction}, followed by scratching…',
     wallChanged: 'Was that wall always like this?',
     noclip: 'E · ENTER BREACH',
     hidePrompt: 'E · HIDE IN LOCKER',
-    exitLockerPrompt: 'E · EXIT LOCKER (STAY QUIET)',
+    exitLockerPrompt: 'E · EXIT LOCKER',
     rescuePrompt: 'HOLD E · RESCUE MOUSE (MAKES NOISE)',
-    lockerSafe: 'HIDING IN LOCKER · WATCH THROUGH THE SLITS',
+    breakerPrompt: 'E · PULL EMERGENCY BREAKER',
+    notePrompt: 'E · READ SURVIVOR ARCHIVE FILE',
+    doorClosePrompt: 'E · SLAM FIRE DOOR SHUT',
+    doorOpenPrompt: 'E · OPEN FIRE DOOR',
+    lockerSafe: 'IN LOCKER · HOLD SPACE TO HOLD BREATH IF IT APPROACHES',
     lockerCaught: 'IT SAW YOU CLIMB INTO THE LOCKER!',
+    breathDanger: 'IT IS OUTSIDE! HOLD SPACE TO HOLD BREATH!',
+    breathHolding: 'HOLDING BREATH… WATCH OXYGEN!',
+    breathEscaped: 'Close call… the footsteps moved away.',
+    breathFailed: 'Your breathing gave you away!',
     secretNear: 'SPATIAL ANOMALY DETECTED NEARBY',
     sonarPinged: 'SONAR PULSE SENT · STAY ALERT',
+    noteFound: 'ARCHIVE NOTE COLLECTED ({n} / 3)',
   },
 };
 
@@ -196,7 +273,8 @@ const text = key => copy[document.documentElement.lang.startsWith('en') ? 'en' :
 let renderer, scene, camera, world, wallRayTargets = [], grid, exit;
 let exitLight, exitMaterial, exitSignMaterial, exitDoor, exitIndicators = [], exitEdges = [], exitOpening = false;
 let torch, baseLight, viewmodel = null, menuShowcase = null, menuRaf = 0;
-let friends = [], enemies = [], milkPickups = [], batteryPickups = [], lockers = [];
+let friends = [], enemies = [], milkPickups = [], batteryPickups = [], almondPickups = [];
+let lockers = [], fireDoors = [], breakers = [], archiveNotes = [], activeGlowsticks = [];
 let fluorescents = [], anomalies = [], secretWall = null;
 let dustSystem = null, milkSplash = null, softGlowTex = null;
 let scareModel = null, scareTime = 0, scareCooldown = 0;
@@ -206,14 +284,19 @@ let raf = 0;
 const gameAudio = createGameAudio();
 let open = false, running = false, phase = 'lobby', hadPointerLock = false, lockAttempted = false;
 let hp = 100, milk = 12, battery = 100, stamina = 100, sprintExhausted = false, rescued = 0, elapsed = 0;
+let glowsticks = 4, almondWaters = 1, adrenaline = 0;
 let shotFlash = 0, damageFlash = 0, camShake = 0, camRoll = 0, currentEye = STAND_EYE;
-let crouching = false, flashlightOn = true, micLevel = 0, fear = 0;
+let crouching = false, flashlightOn = true, micLevel = 0, fear = 0, tinnitusCooldown = 0;
 let hidingLocker = null, lockerEntrySeen = false, lockerYawOffset = 0, lockerBangTimer = 0;
+let breath = 100, lockerExposure = 0, wasHoldingBreath = false, lockerWasInDanger = false;
 let rescueTarget = null, rescueProgress = 0, rescueCryClock = 0;
 let sonarCooldown = 0, sonarReveal = 0, sonarLabel = '';
-let crankClock = 0, interactTouchHeld = false, crankTouchHeld = false;
+let crankClock = 0, interactTouchHeld = false, crankTouchHeld = false, breathTouchHeld = false;
 let powerClock = 24, blackout = 0, blackoutElapsed = 0, wasBlackout = false;
-let mouseCryClock = 0, flickerCueCooldown = 0, hallucinationClock = 14;
+let mouseCryClock = 0, flickerCueCooldown = 0, hallucinationClock = 14, notePopupTimer = 0;
+let watcherWarned = false;
+let stats = { notesFound: 0, closeCalls: 0, doorsSlammed: 0, hitsTaken: 0, eggsRepelled: 0 };
+
 let yaw = 0, pitch = 0, px = 1, pz = 1, joyX = 0, joyY = 0, sprintTouch = false;
 let lastTime = 0, stepClock = 0, toastTimer = 0, doorNoticeCooldown = 0, spottedNoticeCooldown = 0;
 let threatSoundClock = 0, aimCheckClock = 0, rng = Math.random;
@@ -237,15 +320,23 @@ function floorAt(x, z) { return inside(x, z) && grid[z][x] === 0; }
 function cellAt(x, z) { return floorAt(Math.floor(x + 0.5), Math.floor(z + 0.5)); }
 function clearAt(x, z) {
   const r = PLAYER_RADIUS / CELL;
-  return cellAt(x - r, z - r) && cellAt(x + r, z - r) && cellAt(x - r, z + r) && cellAt(x + r, z + r) &&
-    (!exit || (rescued === GOAL && exitDoor?.position.y > 1.8) || Math.hypot(x - exit.x, z - exit.z) > 0.49);
+  if (!(cellAt(x - r, z - r) && cellAt(x + r, z - r) && cellAt(x - r, z + r) && cellAt(x + r, z + r))) return false;
+  if (exit && !(rescued === GOAL && exitDoor?.position.y > 1.8) && Math.hypot(x - exit.x, z - exit.z) <= 0.49) return false;
+  for (const d of fireDoors) {
+    if (d.closed && !d.broken && Math.hypot(x - d.x, z - d.z) < 0.44) return false;
+  }
+  return true;
 }
 function distance(a, b) { return Math.hypot(a.x - b.x, a.z - b.z); }
 function lineClear(x1, z1, x2, z2) {
   const n = Math.ceil(Math.hypot(x2 - x1, z2 - z1) * 9);
   for (let i = 1; i < n; i++) {
     const t = i / n;
-    if (!cellAt(x1 + (x2 - x1) * t, z1 + (z2 - z1) * t)) return false;
+    const x = x1 + (x2 - x1) * t, z = z1 + (z2 - z1) * t;
+    if (!cellAt(x, z)) return false;
+    for (const d of fireDoors) {
+      if (d.closed && !d.broken && Math.hypot(x - d.x, z - d.z) < 0.36) return false;
+    }
   }
   return true;
 }
@@ -395,6 +486,27 @@ function generateMap() {
     }
   }
 
+  const almondSpots = [];
+  for (const c of candidates) {
+    if (c.d >= 6 && distance(c, exit) > 2.5 &&
+      selected.every(f => distance(c, f) > 2.5) &&
+      milkSpots.every(m => distance(m, c) > 3) &&
+      almondSpots.every(a => distance(a, c) > 6)) {
+      almondSpots.push(c);
+      if (almondSpots.length === 3) break;
+    }
+  }
+
+  const noteSpots = [];
+  for (const c of candidates) {
+    if (c.d >= 3 && c.d <= 18 && distance(c, exit) > 3 &&
+      selected.every(f => distance(c, f) > 2.5) &&
+      noteSpots.every(n => distance(n, c) > 5)) {
+      noteSpots.push(c);
+      if (noteSpots.length === 3) break;
+    }
+  }
+
   const wallSide = c => [[1, 0], [-1, 0], [0, 1], [0, -1]].find(([dx, dz]) => !floorAt(c.x + dx, c.z + dz));
   const secret = candidates.find(c => c.d >= 8 && distance(c, exit) > 5 &&
     selected.every(f => distance(c, f) > 2) && wallSide(c));
@@ -411,9 +523,40 @@ function generateMap() {
     }
   }
 
+  const breakerSpots = [];
+  for (const c of candidates) {
+    const side = wallSide(c);
+    if (!side || c.d < 4 || distance(c, exit) < 3) continue;
+    if (secret && distance(c, secret) < 3) continue;
+    if (lockerSpots.some(l => distance(l, c) < 3)) continue;
+    if (breakerSpots.every(b => distance(b, c) > 7)) {
+      breakerSpots.push({ ...c, side });
+      if (breakerSpots.length === 2) break;
+    }
+  }
+
+  // Narrow corridor pinch-points suitable for slam-shut fire doors
+  const doorSpots = [];
+  for (let z = 2; z < N - 2; z++) {
+    for (let x = 2; x < N - 2; x++) {
+      if (!floorAt(x, z)) continue;
+      if (distance({ x, z }, { x: 1, z: 1 }) < 3 || distance({ x, z }, exit) < 3) continue;
+      if (selected.some(f => distance(f, { x, z }) < 2)) continue;
+      if (lockerSpots.some(l => distance(l, { x, z }) < 2.2)) continue;
+      const lrWalls = !floorAt(x - 1, z) && !floorAt(x + 1, z) && floorAt(x, z - 1) && floorAt(x, z + 1);
+      const fbWalls = !floorAt(x, z - 1) && !floorAt(x, z + 1) && floorAt(x - 1, z) && floorAt(x + 1, z);
+      if ((lrWalls || fbWalls) && doorSpots.every(ds => distance(ds, { x, z }) > 5)) {
+        doorSpots.push({ x, z, rotY: fbWalls ? Math.PI / 2 : 0 });
+        if (doorSpots.length === 5) break;
+      }
+    }
+    if (doorSpots.length === 5) break;
+  }
+
   const anomalySpots = candidates.filter(c => c.d > 4 && distance(c, exit) > 2 &&
     (!secret || distance(c, secret) > 3) &&
     lockerSpots.every(l => distance(c, l) > 2.5) &&
+    breakerSpots.every(b => distance(c, b) > 2.5) &&
     selected.every(f => distance(c, f) > 2) && wallSide(c));
   const spaced = [];
   for (const c of anomalySpots) {
@@ -426,7 +569,11 @@ function generateMap() {
     enemySpots,
     milkSpots,
     batterySpots,
+    almondSpots,
+    noteSpots,
     lockerSpots,
+    breakerSpots,
+    doorSpots,
     secret: secret ? { ...secret, side: wallSide(secret) } : null,
     anomalySpots: spaced.map(c => ({ ...c, side: wallSide(c) })),
   };
@@ -489,7 +636,7 @@ function character(kind) {
     map: softGlowTex,
     color: kind === 'egg' ? 0x8ad9ff : 0x58f0aa,
     transparent: true,
-    opacity: kind === 'egg' ? 0 : 0.45, // Egg stays completely hidden in darkness unless stunned!
+    opacity: kind === 'egg' ? 0 : 0.45,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
@@ -545,7 +692,12 @@ function clearWorld() {
   anomalies = [];
   milkPickups = [];
   batteryPickups = [];
+  almondPickups = [];
+  archiveNotes = [];
+  activeGlowsticks = [];
   lockers = [];
+  fireDoors = [];
+  breakers = [];
   hidingLocker = null;
   rescueTarget = null;
   rescueProgress = 0;
@@ -626,23 +778,46 @@ function buildWorld() {
     secretWall = { ...data.secret, mesh, light, material, xWorld: mesh.position.x, zWorld: mesh.position.z };
   }
 
-  // Hiding lockers placed flush against corridor walls facing open space
+  // Hiding lockers
   lockers = data.lockerSpots.map(spot => {
     const [dx, dz] = spot.side;
     const mesh = createHidingLocker();
     const xWorld = (spot.x + dx * 0.5) * CELL - dx * 0.34;
     const zWorld = (spot.z + dz * 0.5) * CELL - dz * 0.34;
     mesh.position.set(xWorld, 0, zWorld);
-    const faceAngle = Math.atan2(-dx, -dz);
-    mesh.rotation.y = faceAngle;
+    mesh.rotation.y = Math.atan2(-dx, -dz);
     world.add(mesh);
     return {
       x: spot.x, z: spot.z, side: spot.side, mesh,
       xWorld, zWorld,
-      // Camera yaw looks outward from locker (-dx, -dz) -> THREE camera forward is -Z
       lookYaw: Math.atan2(dx, dz),
       outX: spot.x - dx * 0.12,
       outZ: spot.z - dz * 0.12,
+    };
+  });
+
+  // Emergency electrical breaker boxes
+  breakers = data.breakerSpots.map(spot => {
+    const [dx, dz] = spot.side;
+    const rig = createBreakerBox();
+    const xWorld = (spot.x + dx * 0.5) * CELL - dx * 0.1;
+    const zWorld = (spot.z + dz * 0.5) * CELL - dz * 0.1;
+    rig.group.position.set(xWorld, 1.35, zWorld);
+    rig.group.rotation.y = Math.atan2(-dx, -dz);
+    world.add(rig.group);
+    return { ...spot, ...rig, xWorld, zWorld };
+  });
+
+  // Interactive slam-shut fire doors (start wide open so exploration flows cleanly)
+  fireDoors = data.doorSpots.map(spot => {
+    const rig = createFireDoor(CELL);
+    rig.group.position.set(spot.x * CELL, 0, spot.z * CELL);
+    rig.group.rotation.y = spot.rotY;
+    rig.pivot.rotation.y = 1.48;
+    world.add(rig.group);
+    return {
+      ...spot, ...rig,
+      closed: false, angle: 1.48, hp: 3, bangCooldown: 0, broken: false, rattle: 0,
     };
   });
 
@@ -662,6 +837,20 @@ function buildWorld() {
     return { x: p.x, z: p.z, mesh, phase: i * 2.4 };
   });
 
+  almondPickups = data.almondSpots.map((p, i) => {
+    const mesh = createAlmondWaterPickup(softGlowTex);
+    mesh.position.set(p.x * CELL, 0, p.z * CELL);
+    world.add(mesh);
+    return { x: p.x, z: p.z, mesh, phase: i * 1.6 };
+  });
+
+  archiveNotes = data.noteSpots.map((p, i) => {
+    const mesh = createArchiveNotePickup(softGlowTex);
+    mesh.position.set(p.x * CELL, 0, p.z * CELL);
+    world.add(mesh);
+    return { x: p.x, z: p.z, mesh, noteIndex: i % ARCHIVE_NOTES.length };
+  });
+
   friends = data.selected.map((p, i) => {
     const mesh = character('mouse');
     mesh.position.set(p.x * CELL, 0, p.z * CELL);
@@ -670,34 +859,38 @@ function buildWorld() {
   });
 
   enemies = data.enemySpots.map((p, i) => {
+    const kind = ['listener', 'watcher', 'warden', 'listener'][i];
+    const isWatcher = kind === 'watcher';
     const mesh = character('egg');
     mesh.scale.setScalar(1.25);
     mesh.position.set(p.x * CELL, 0, p.z * CELL);
     world.add(mesh);
-    const eyeMaterial = new THREE.MeshBasicMaterial({ color: 0xff2218 });
+
+    // Distinct visual identity: Weeping Watcher has piercing pale-white eyes; others have crimson red eyes
+    const eyeHex = isWatcher ? 0xf2ffff : 0xff2218;
+    const eyeMaterial = new THREE.MeshBasicMaterial({ color: eyeHex });
     const eyeHaloMat = new THREE.MeshBasicMaterial({
       map: softGlowTex,
-      color: 0xff2016,
+      color: isWatcher ? 0xd8f8ff : 0xff2016,
       transparent: true,
-      opacity: 0.78,
+      opacity: isWatcher ? 0.88 : 0.78,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
     });
     for (const side of [-1, 1]) {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 6), eyeMaterial);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), eyeMaterial);
       eye.position.set(side * 0.14, 0.62, 0.33);
       mesh.add(eye);
-      const halo = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.28), eyeHaloMat);
+      const halo = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.3), eyeHaloMat);
       halo.position.set(side * 0.14, 0.62, 0.375);
       mesh.add(halo);
     }
     return {
-      x: p.x, z: p.z, mesh,
-      kind: ['listener', 'watcher', 'warden', 'listener'][i],
+      x: p.x, z: p.z, mesh, kind,
       path: [], think: i * 0.22, attack: 0, phase: i * 1.8, state: 'patrol',
       faceX: 0, faceZ: 1, stun: 0, wait: i * 0.5, memory: 0, searchTime: 0, lastKnown: null,
-      stepDist: 0, prevX: p.x, prevZ: p.z,
+      stepDist: 0, prevX: p.x, prevZ: p.z, wasFrozen: false, tiltDir: rng() < 0.5 ? 1 : -1,
     };
   });
 
@@ -706,8 +899,9 @@ function buildWorld() {
 
   px = 1; pz = 1; camRoll = 0; camShake = 0; crouching = false; currentEye = STAND_EYE;
   hidingLocker = null; lockerEntrySeen = false; lockerYawOffset = 0; lockerBangTimer = 0;
-  rescueTarget = null; rescueProgress = 0; fear = 0;
-  sonarCooldown = 0; sonarReveal = 0; sonarLabel = '';
+  breath = 100; lockerExposure = 0; wasHoldingBreath = false; lockerWasInDanger = false;
+  rescueTarget = null; rescueProgress = 0; fear = 0; adrenaline = 0;
+  sonarCooldown = 0; sonarReveal = 0; sonarLabel = ''; watcherWarned = false;
   const first = neighbors(1, 1)[0];
   yaw = first ? Math.atan2(-(first[0] - 1), -(first[1] - 1)) : 0;
   pitch = 0;
@@ -834,6 +1028,15 @@ function hud() {
   if (ui.staminaBar) ui.staminaBar.style.width = `${stamVal}%`;
   ui.staminaWrap.classList.toggle('low', stamina < 25);
 
+  if (glowstickButton) {
+    glowstickButton.classList.toggle('off', glowsticks <= 0);
+    glowstickButton.textContent = `${text('glowLabel')} (${glowsticks})`;
+  }
+  if (almondButton) {
+    almondButton.classList.toggle('off', almondWaters <= 0);
+    almondButton.textContent = `${text('almondLabel')} (${almondWaters})`;
+  }
+
   if (ui.rescuedDots) {
     const dots = ui.rescuedDots.children;
     for (let i = 0; i < dots.length; i++) dots[i].classList.toggle('saved', i < rescued);
@@ -865,7 +1068,34 @@ function notice(message) {
   ui.toast.textContent = message;
   ui.toast.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => ui.toast.classList.remove('show'), 2600);
+  toastTimer = setTimeout(() => ui.toast.classList.remove('show'), 2700);
+}
+
+function showNotePopup(noteIndex) {
+  const note = ARCHIVE_NOTES[noteIndex];
+  if (!note || !ui.notePopup) return;
+  const en = document.documentElement.lang.startsWith('en');
+  ui.noteTitle.textContent = en ? note.enTitle : note.zhTitle;
+  ui.noteBody.textContent = en ? note.enBody : note.zhBody;
+  ui.notePopup.classList.add('show');
+  clearTimeout(notePopupTimer);
+  notePopupTimer = setTimeout(() => ui.notePopup.classList.remove('show'), 6500);
+}
+
+function computeGrade(win, secret) {
+  if (!win) return rescued >= 2 ? 'C' : 'D';
+  let score = 70;
+  if (secret) score += 15;
+  if (difficultyKey === 'hard') score += 12;
+  else if (difficultyKey === 'easy') score -= 8;
+  score += stats.notesFound * 6;
+  score += stats.closeCalls * 5;
+  score -= stats.hitsTaken * 10;
+  if (elapsed < 160) score += 8;
+  if (score >= 92) return 'S';
+  if (score >= 78) return 'A';
+  if (score >= 62) return 'B';
+  return 'C';
 }
 
 function syncControlsUI() {
@@ -881,6 +1111,7 @@ function syncControlsUI() {
   if (crouchTouchBtn) crouchTouchBtn.classList.toggle('active', crouching);
   screen.classList.toggle('crouching', crouching);
   screen.classList.toggle('in-locker', Boolean(hidingLocker));
+  screen.classList.toggle('adrenaline', adrenaline > 0);
 }
 
 function syncMask(secret = false) {
@@ -903,10 +1134,25 @@ function syncMask(secret = false) {
   ui.start.innerHTML = `${text(phase === 'intro' ? 'introButton' : phase === 'paused' ? 'resume' : 'retry')} <span>→</span>`;
   ui.tip.textContent = text(matchMedia('(pointer:coarse)').matches ? 'mobileTip' : 'tip');
 
+  if (ui.grade) {
+    if (phase === 'win' || phase === 'lose') {
+      const g = computeGrade(phase === 'win', secret);
+      ui.grade.textContent = `RANK ${g}`;
+      ui.grade.dataset.rank = g;
+      ui.grade.classList.remove('hide');
+    } else {
+      ui.grade.classList.add('hide');
+    }
+  }
+
   if (ui.stats) {
     if (phase === 'win' || phase === 'lose') {
       ui.stats.classList.remove('hide');
-      ui.stats.innerHTML = `<span><b>${formatTimecode(elapsed)}</b> 用时</span><span><b>${rescued} / ${GOAL}</b> 奶鼠</span><span><b>${text(difficultyKey === 'easy' ? 'diffEasy' : difficultyKey === 'hard' ? 'diffHard' : 'diffNormal')}</b> 难度</span>`;
+      ui.stats.innerHTML =
+        `<span><b>${formatTimecode(elapsed)}</b> 用时</span>` +
+        `<span><b>${rescued} / ${GOAL}</b> 奶鼠</span>` +
+        `<span><b>${stats.notesFound} / 3</b> 档案</span>` +
+        `<span><b>${stats.closeCalls}</b> 屏息险逃</span>`;
     } else {
       ui.stats.classList.add('hide');
     }
@@ -917,8 +1163,10 @@ function syncMask(secret = false) {
 function showMask(newPhase, secret = false) {
   phase = newPhase;
   mask.classList.remove('hide');
-  screen.classList.remove('playing', 'glitching', 'in-locker');
+  screen.classList.remove('playing', 'glitching', 'in-locker', 'adrenaline');
   if (ui.interact) ui.interact.classList.remove('show');
+  if (ui.breathHud) ui.breathHud.classList.remove('show');
+  if (ui.notePopup) ui.notePopup.classList.remove('show');
   ui.load.classList.add('hide');
   syncMask(secret);
 }
@@ -969,6 +1217,54 @@ function triggerSonar() {
   objective();
 }
 
+/* Throw a chemical glowstick (G): physical arc, lasting light beacon, & patrol lure */
+function throwGlowstick() {
+  if (!running || hidingLocker) return;
+  if (glowsticks <= 0) { notice(text('glowEmpty')); return; }
+  glowsticks--;
+  gameAudio.cue('glowstick');
+  hud();
+
+  // Cap active point lights to 4 so frame rate stays silky on mobile
+  const lit = activeGlowsticks.filter(g => g.light);
+  if (lit.length >= 4) {
+    const oldest = lit[0];
+    oldest.group.remove(oldest.light);
+    oldest.light = null;
+  }
+
+  const colorHex = activeGlowsticks.length % 2 === 0 ? 0x52ffbb : 0xffc857;
+  const { group, light } = createGlowstickMesh(colorHex, true);
+  camera.updateMatrixWorld(true);
+  const dir = camera.getWorldDirection(new THREE.Vector3());
+  const pos = camera.position.clone().addScaledVector(dir, 0.45);
+  pos.y -= 0.14;
+  group.position.copy(pos);
+  group.rotation.set(rng() * 3, rng() * 3, rng() * 3);
+  world.add(group);
+
+  const vel = dir.clone().multiplyScalar(5.8);
+  vel.y += 1.65;
+  activeGlowsticks.push({ group, light, vel, settled: false, lured: false });
+  notice(text('glowThrown'));
+}
+
+/* Drink Backrooms Almond Water (H): heals HP, clears fear, grants 10s adrenaline rush */
+function drinkAlmondWater() {
+  if (!running) return;
+  if (almondWaters <= 0) { notice(text('almondEmpty')); return; }
+  almondWaters--;
+  hp = Math.min(100, hp + 35);
+  fear = 0;
+  stamina = 100;
+  sprintExhausted = false;
+  adrenaline = 10;
+  gameAudio.cue('almond');
+  notice(text('almondUsed'));
+  syncControlsUI();
+  hud();
+}
+
 function findNearestLocker() {
   let best = null, bestDist = 1.65;
   for (const l of lockers) {
@@ -987,13 +1283,45 @@ function findNearestFriend() {
   return best;
 }
 
+function findNearestBreaker() {
+  if (blackout <= 0) return null;
+  let best = null, bestDist = 1.85;
+  for (const b of breakers) {
+    const d = Math.hypot(b.xWorld - px * CELL, b.zWorld - pz * CELL);
+    if (d < bestDist) { bestDist = d; best = b; }
+  }
+  return best;
+}
+
+function findNearestNote() {
+  let best = null, bestDist = 1.65;
+  for (const n of archiveNotes) {
+    const d = Math.hypot(n.x - px, n.z - pz) * CELL;
+    if (d < bestDist) { bestDist = d; best = n; }
+  }
+  return best;
+}
+
+function findNearestFireDoor() {
+  let best = null, bestDist = 1.95;
+  for (const d of fireDoors) {
+    if (d.broken) continue;
+    const dist = Math.hypot(d.x - px, d.z - pz) * CELL;
+    if (dist < bestDist) { bestDist = dist; best = d; }
+  }
+  return best;
+}
+
 function enterLocker(locker) {
   hidingLocker = locker;
   lockerYawOffset = 0;
   lockerBangTimer = 0;
+  breath = 100;
+  lockerExposure = 0;
+  wasHoldingBreath = false;
+  lockerWasInDanger = false;
   crouching = false;
   flashlightOn = false;
-  // Fair rule: did a chasing/alert enemy witness you climbing in from close range?
   lockerEntrySeen = enemies.some(e =>
     (e.state === 'chase' || e.state === 'alert') &&
     Math.hypot(e.x - px, e.z - pz) * CELL < 4.4 &&
@@ -1003,7 +1331,7 @@ function enterLocker(locker) {
   gameAudio.cue('lockerClose');
   syncControlsUI();
   if (lockerEntrySeen) {
-    lockerBangTimer = 1.15;
+    lockerBangTimer = 1.1;
     notice(text('lockerCaught'));
   } else {
     notice(text('lockerSafe'));
@@ -1015,6 +1343,8 @@ function exitLocker(forced = false) {
   const l = hidingLocker;
   hidingLocker = null;
   lockerEntrySeen = false;
+  lockerExposure = 0;
+  if (ui.breathHud) ui.breathHud.classList.remove('show');
   px = l.outX;
   pz = l.outZ;
   yaw = l.lookYaw;
@@ -1022,6 +1352,41 @@ function exitLocker(forced = false) {
   viewmodel.setVisible(true);
   gameAudio.cue(forced ? 'lockerBang' : 'lockerOpen');
   syncControlsUI();
+}
+
+function toggleFireDoor(door) {
+  if (door.broken) return;
+  door.closed = !door.closed;
+  if (door.closed) {
+    stats.doorsSlammed++;
+    // Gently nudge player clear of door frame if standing right on threshold
+    const dx = px - door.x, dz = pz - door.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist < 0.48) {
+      const pushX = dist > 0.01 ? dx / dist : -Math.sin(yaw);
+      const pushZ = dist > 0.01 ? dz / dist : -Math.cos(yaw);
+      const nx = door.x + pushX * 0.56, nz = door.z + pushZ * 0.56;
+      if (cellAt(nx, nz)) { px = nx; pz = nz; }
+    }
+    gameAudio.cue('doorSlam', spatialPan(door.x, door.z));
+    camShake = Math.max(camShake, 0.025);
+    emitNoise(door.x, door.z, 6.5);
+    notice(text('doorSlammed'));
+  } else {
+    gameAudio.cue('doorOpen', spatialPan(door.x, door.z));
+  }
+}
+
+function pullBreaker(breaker) {
+  blackout = 0;
+  wasBlackout = false;
+  fear = Math.max(0, fear - 0.55);
+  breaker.lever.rotation.x = -0.8;
+  gameAudio.cue('breakerPull');
+  camShake = Math.max(camShake, 0.03);
+  emitNoise(breaker.x, breaker.z, 11);
+  micLevel = 1;
+  notice(text('breakerPulled'));
 }
 
 function handleInteractTap() {
@@ -1035,11 +1400,28 @@ function handleInteractTap() {
     end(true, true);
     return;
   }
-  // If near a mouse, holding E rescues it (handled continuously in frame); otherwise check locker
-  if (!findNearestFriend()) {
-    const locker = findNearestLocker();
-    if (locker) enterLocker(locker);
+  const breaker = findNearestBreaker();
+  if (breaker) { pullBreaker(breaker); return; }
+
+  const note = findNearestNote();
+  if (note) {
+    world.remove(note.mesh);
+    archiveNotes.splice(archiveNotes.indexOf(note), 1);
+    stats.notesFound++;
+    gameAudio.cue('note');
+    showNotePopup(note.noteIndex);
+    notice(text('noteFound').replace('{n}', stats.notesFound));
+    return;
   }
+
+  // If near a mouse, holding E rescues it continuously in updateInteractAndRescue
+  if (findNearestFriend()) return;
+
+  const locker = findNearestLocker();
+  if (locker) { enterLocker(locker); return; }
+
+  const door = findNearestFireDoor();
+  if (door) toggleFireDoor(door);
 }
 
 function start() {
@@ -1059,6 +1441,9 @@ function start() {
     milk = difficulty.startingMilk;
     battery = 100;
     stamina = 100;
+    glowsticks = 4;
+    almondWaters = 1;
+    adrenaline = 0;
     sprintExhausted = false;
     rescued = 0;
     elapsed = 0;
@@ -1066,13 +1451,15 @@ function start() {
     doorNoticeCooldown = 0;
     spottedNoticeCooldown = 0;
     threatSoundClock = 0;
-    powerClock = 20 + rng() * 14;
+    tinnitusCooldown = 0;
+    powerClock = 22 + rng() * 14;
     blackout = 0;
     blackoutElapsed = 0;
     wasBlackout = false;
     mouseCryClock = 9;
-    hallucinationClock = 13 + rng() * 8;
-    screen.classList.remove('finale');
+    hallucinationClock = 12 + rng() * 8;
+    stats = { notesFound: 0, closeCalls: 0, doorsSlammed: 0, hitsTaken: 0, eggsRepelled: 0 };
+    screen.classList.remove('finale', 'adrenaline');
     flashlightOn = true;
     crouching = false;
     syncControlsUI();
@@ -1148,7 +1535,7 @@ function triggerScare(enemy) {
   clearScare();
   scareCooldown = 10;
   scareTime = 0.72;
-  camShake = Math.max(camShake, 0.13);
+  camShake = Math.max(camShake, 0.14);
   scareModel = enemy.mesh.clone(true);
   scareModel.position.set(0, -0.82, -1.25);
   scareModel.rotation.set(0, Math.PI, 0);
@@ -1157,7 +1544,7 @@ function triggerScare(enemy) {
   scareOverlay.classList.add('active');
   gameAudio.play('growl', 0.95, 0.52);
   gameAudio.cue('jumpscare');
-  damageFlash = 0.42;
+  damageFlash = 0.45;
 }
 
 function shoot() {
@@ -1187,6 +1574,7 @@ function shoot() {
 
   if (target) {
     stunEnemy(target, difficulty.stun);
+    stats.eggsRepelled++;
     target.mesh.scale.setScalar(0.8);
     const nx = target.x + direction.x * 0.45 / CELL;
     const nz = target.z + direction.z * 0.45 / CELL;
@@ -1200,7 +1588,6 @@ function shoot() {
   }
 }
 
-/* Spawn a terrifying non-lethal dark phantom egg that rushes the player then vanishes in static */
 function spawnPhantom() {
   if (phantom || !models || hidingLocker) return;
   const dirX = -Math.sin(yaw), dirZ = -Math.cos(yaw);
@@ -1237,6 +1624,10 @@ function updateInteractAndRescue(dt) {
   } else if (rescued === GOAL && secretWall &&
     Math.hypot(secretWall.xWorld - px * CELL, secretWall.zWorld - pz * CELL) < 1.45) {
     prompt = text('noclip');
+  } else if (findNearestBreaker()) {
+    prompt = text('breakerPrompt');
+  } else if (findNearestNote()) {
+    prompt = text('notePrompt');
   } else {
     const nearMouse = findNearestFriend();
     if (nearMouse) {
@@ -1249,7 +1640,6 @@ function updateInteractAndRescue(dt) {
         }
         rescueProgress += dt;
         rescueCryClock -= dt;
-        // Mouse cries nervously during rescue, drawing nearby enemies!
         if (rescueCryClock <= 0) {
           rescueCryClock = 0.65;
           gameAudio.cue('squeak', spatialPan(nearMouse.x, nearMouse.z));
@@ -1263,7 +1653,8 @@ function updateInteractAndRescue(dt) {
             friends.splice(idx, 1);
             rescued++;
             milk = Math.min(MAX_MILK, milk + difficulty.rescueMilk);
-            fear = Math.max(0, fear - 0.3);
+            glowsticks = Math.min(MAX_GLOWSTICKS, glowsticks + 1);
+            fear = Math.max(0, fear - 0.32);
             gameAudio.play('rescue', 0.48, 1 + 0.06 * rescued);
             notice(text('save').replace('{n}', rescued));
             hud();
@@ -1273,15 +1664,18 @@ function updateInteractAndRescue(dt) {
           rescueProgress = 0;
         }
       } else {
-        // Decay slowly rather than instant reset for fairness
         rescueProgress = Math.max(0, rescueProgress - dt * 0.45);
       }
       progressRatio = Math.min(1, rescueProgress / RESCUE_DURATION);
     } else {
       rescueProgress = Math.max(0, rescueProgress - dt * 0.7);
       if (rescueProgress === 0) rescueTarget = null;
-      const nearLocker = findNearestLocker();
-      if (nearLocker) prompt = text('hidePrompt');
+      if (findNearestLocker()) {
+        prompt = text('hidePrompt');
+      } else {
+        const door = findNearestFireDoor();
+        if (door) prompt = text(door.closed ? 'doorOpenPrompt' : 'doorClosePrompt');
+      }
     }
   }
 
@@ -1295,12 +1689,131 @@ function updateInteractAndRescue(dt) {
   }
 }
 
+function updateGlowsticksAndDoors(dt) {
+  // Update thrown glowstick physics & ground bounce
+  for (const g of activeGlowsticks) {
+    if (g.settled) continue;
+    g.vel.y -= 9.8 * dt;
+    const nx = g.group.position.x + g.vel.x * dt;
+    const nz = g.group.position.z + g.vel.z * dt;
+    if (cellAt(nx / CELL, g.group.position.z / CELL)) g.group.position.x = nx;
+    else g.vel.x *= -0.45;
+    if (cellAt(g.group.position.x / CELL, nz / CELL)) g.group.position.z = nz;
+    else g.vel.z *= -0.45;
+    g.group.position.y += g.vel.y * dt;
+    g.group.rotation.x += dt * 7;
+    g.group.rotation.z += dt * 5;
+    if (g.group.position.y <= 0.025) {
+      g.group.position.y = 0.025;
+      g.vel.y = -g.vel.y * 0.32;
+      g.vel.x *= 0.55;
+      g.vel.z *= 0.55;
+      if (!g.lured) {
+        g.lured = true;
+        emitNoise(g.group.position.x / CELL, g.group.position.z / CELL, 7.5);
+      }
+      if (Math.hypot(g.vel.x, g.vel.y, g.vel.z) < 0.25) {
+        g.settled = true;
+        g.group.rotation.x = 0;
+        g.group.rotation.z = 0;
+      }
+    }
+  }
+
+  // Smooth fire door swing + monster bashing rattle
+  for (const d of fireDoors) {
+    const targetAngle = d.broken ? 1.85 : d.closed ? 0 : 1.48;
+    d.angle += (targetAngle - d.angle) * Math.min(1, dt * 11);
+    d.rattle = Math.max(0, d.rattle - dt * 5);
+    d.bangCooldown = Math.max(0, d.bangCooldown - dt);
+    d.pivot.rotation.y = d.angle + (d.rattle > 0 ? Math.sin(elapsed * 55) * 0.09 * d.rattle : 0);
+  }
+
+  // Emergency breaker lamps flash bright crimson during blackout
+  for (const b of breakers) {
+    if (blackout > 0) {
+      const flash = Math.sin(elapsed * 8) > 0;
+      b.lampMat.color.setHex(flash ? 0xff2a20 : 0x450b08);
+      b.light.color.setHex(0xff2a20);
+      b.light.intensity = flash ? 3.8 : 0.4;
+      b.lever.rotation.x += (0.35 - b.lever.rotation.x) * Math.min(1, dt * 6);
+    } else {
+      b.lampMat.color.setHex(0x4bffb0);
+      b.light.color.setHex(0x4bffb0);
+      b.light.intensity = 1.2;
+      b.lever.rotation.x += (-0.65 - b.lever.rotation.x) * Math.min(1, dt * 6);
+    }
+  }
+}
+
+function updateLockerBreath(dt) {
+  let nearestDist = Infinity;
+  for (const e of enemies) {
+    if (e.state !== 'stunned') {
+      nearestDist = Math.min(nearestDist, Math.hypot(e.x - px, e.z - pz) * CELL);
+    }
+  }
+  const monsterNearby = !lockerEntrySeen && nearestDist < 4.6;
+  const monsterPeering = !lockerEntrySeen && nearestDist < 3.5;
+  const holding = Boolean(keys[' '] || breathTouchHeld);
+
+  if (holding && !wasHoldingBreath) gameAudio.cue('breathHold');
+  if (!holding && wasHoldingBreath && breath < 70) gameAudio.cue('gasp');
+  wasHoldingBreath = holding;
+
+  if (monsterNearby) {
+    lockerWasInDanger = true;
+    if (holding) {
+      breath = Math.max(0, breath - dt * 22);
+      lockerExposure = Math.max(0, lockerExposure - dt * 52);
+      if (breath <= 0) {
+        // Ran out of air -> loud cough reveals hiding spot!
+        gameAudio.cue('cough');
+        lockerExposure = 100;
+      }
+    } else {
+      breath = Math.min(100, breath + dt * 26);
+      if (monsterPeering) {
+        lockerExposure = Math.min(100, lockerExposure + dt * 54);
+      } else {
+        lockerExposure = Math.max(0, lockerExposure - dt * 22);
+      }
+    }
+    if (lockerExposure >= 100) {
+      lockerEntrySeen = true;
+      lockerBangTimer = 0.55;
+      notice(text('breathFailed'));
+    }
+  } else {
+    if (lockerWasInDanger && !lockerEntrySeen) {
+      lockerWasInDanger = false;
+      stats.closeCalls++;
+      gameAudio.cue('gasp');
+      notice(text('breathEscaped'));
+    }
+    breath = Math.min(100, breath + dt * 32);
+    lockerExposure = Math.max(0, lockerExposure - dt * 45);
+  }
+
+  if (ui.breathHud) {
+    ui.breathHud.classList.toggle('show', monsterNearby || breath < 95);
+    ui.breathHud.classList.toggle('danger', monsterPeering && !holding);
+    if (ui.breathText) ui.breathText.textContent = text(holding ? 'breathHolding' : 'breathDanger');
+    if (ui.breathFill) ui.breathFill.style.width = `${Math.round(breath)}%`;
+    if (ui.exposureFill) ui.exposureFill.style.width = `${Math.round(lockerExposure)}%`;
+  }
+  if (breathTouchBtn) breathTouchBtn.classList.toggle('available', monsterNearby);
+}
+
 function move(dt) {
   doorNoticeCooldown = Math.max(0, doorNoticeCooldown - dt);
   sonarCooldown = Math.max(0, sonarCooldown - dt);
   sonarReveal = Math.max(0, sonarReveal - dt);
+  if (adrenaline > 0) {
+    adrenaline = Math.max(0, adrenaline - dt);
+    if (adrenaline === 0) syncControlsUI();
+  }
 
-  // Hand-crank recharge (Hold R)
   const cranking = Boolean(!hidingLocker && (keys.r || crankTouchHeld) && battery < 100);
   if (cranking) {
     battery = Math.min(100, battery + dt * 26);
@@ -1312,7 +1825,6 @@ function move(dt) {
       micLevel = Math.max(micLevel, 0.74);
     }
   } else if (flashlightOn && battery > 0) {
-    // Drain flashlight gently (~95s full charge on normal)
     const drainRate = difficultyKey === 'hard' ? 1.25 : difficultyKey === 'easy' ? 0.8 : 1.05;
     battery = Math.max(0, battery - dt * drainRate);
     if (battery === 0) {
@@ -1323,7 +1835,6 @@ function move(dt) {
     }
   }
 
-  // If hiding inside a metal locker, lock movement and peek through louvers
   if (hidingLocker) {
     stamina = Math.min(100, stamina + 18 * dt);
     camShake = Math.max(0, camShake - dt * 0.24);
@@ -1332,16 +1843,17 @@ function move(dt) {
     const [dx, dz] = hidingLocker.side;
     camera.position.set(hidingLocker.xWorld - dx * 0.14 + sx, 1.32 + sy, hidingLocker.zWorld - dz * 0.14);
     camera.rotation.set(Math.max(-0.25, Math.min(0.25, pitch)), hidingLocker.lookYaw + lockerYawOffset + sx, sx * 0.6, 'YXZ');
-    micLevel += (0.04 - micLevel) * Math.min(1, dt * 6);
+    micLevel += ((keys[' '] || breathTouchHeld ? 0.02 : 0.12) - micLevel) * Math.min(1, dt * 6);
     renderMicBars();
+    updateLockerBreath(dt);
 
     if (lockerEntrySeen) {
       lockerBangTimer -= dt;
       if (lockerBangTimer <= 0) {
-        // Monster slams locker open and hits player
-        camShake = 0.14;
+        camShake = 0.16;
         exitLocker(true);
         hp -= difficulty.damage;
+        stats.hitsTaken++;
         damageFlash = 0.45;
         hud();
         if (hp <= 0) {
@@ -1354,6 +1866,9 @@ function move(dt) {
     updateInteractAndRescue(dt);
     return;
   }
+
+  if (ui.breathHud) ui.breathHud.classList.remove('show');
+  if (breathTouchBtn) breathTouchBtn.classList.remove('available');
 
   let forward = (keys.w || keys.ArrowUp ? 1 : 0) - (keys.s || keys.ArrowDown ? 1 : 0) - joyY;
   let strafe = (keys.d ? 1 : 0) - (keys.a ? 1 : 0) + joyX;
@@ -1368,8 +1883,9 @@ function move(dt) {
     syncControlsUI();
   }
   if (sprintExhausted && stamina >= 35) sprintExhausted = false;
-  const sprinting = len > 0.03 && wantsSprint && !sprintExhausted && stamina > 0 && !crouching;
-  const baseSpeed = cranking ? 1.15 : sprinting ? 3.55 : crouching ? 1.34 : 2.25;
+  const sprinting = len > 0.03 && wantsSprint && (!sprintExhausted || adrenaline > 0) && (stamina > 0 || adrenaline > 0) && !crouching;
+  const adrenalineBoost = adrenaline > 0 ? 1.16 : 1;
+  const baseSpeed = (cranking ? 1.15 : sprinting ? 3.55 : crouching ? 1.34 : 2.25) * adrenalineBoost;
   const speed = baseSpeed / CELL;
 
   let moved = 0;
@@ -1393,8 +1909,12 @@ function move(dt) {
   }
 
   const moving = moved > 0.001;
-  stamina = Math.max(0, Math.min(100, stamina + (moving ? (sprinting ? -difficulty.staminaDrain : difficulty.staminaRecovery) : 16) * dt));
-  if (stamina === 0) { sprintExhausted = true; sprintTouch = false; }
+  if (adrenaline > 0) {
+    stamina = 100;
+  } else {
+    stamina = Math.max(0, Math.min(100, stamina + (moving ? (sprinting ? -difficulty.staminaDrain : difficulty.staminaRecovery) : 16) * dt));
+    if (stamina === 0) { sprintExhausted = true; sprintTouch = false; }
+  }
 
   const targetEye = crouching ? CROUCH_EYE : STAND_EYE;
   currentEye += (targetEye - currentEye) * Math.min(1, dt * 11);
@@ -1421,7 +1941,6 @@ function move(dt) {
   micLevel += (targetMic - micLevel) * Math.min(1, dt * 5);
   renderMicBars();
 
-  // Live HUD bar updates
   const stamVal = Math.ceil(stamina);
   ui.stamina.textContent = stamVal;
   if (ui.staminaBar) ui.staminaBar.style.width = `${stamVal}%`;
@@ -1432,7 +1951,7 @@ function move(dt) {
   if (ui.battBar) ui.battBar.style.width = `${battVal}%`;
   if (ui.battWrap) ui.battWrap.classList.toggle('low', battery < 25);
 
-  // Spare milk bottle pickups
+  // Pickups: Milk, Batteries, Almond Water
   for (let i = milkPickups.length - 1; i >= 0; i--) {
     const p = milkPickups[i];
     p.mesh.position.y = 0.05 + Math.sin(elapsed * 2.2 + p.phase) * 0.05;
@@ -1448,7 +1967,6 @@ function move(dt) {
     }
   }
 
-  // Spare flashlight battery pickups
   for (let i = batteryPickups.length - 1; i >= 0; i--) {
     const b = batteryPickups[i];
     b.mesh.position.y = 0.05 + Math.sin(elapsed * 2.5 + b.phase) * 0.04;
@@ -1464,7 +1982,20 @@ function move(dt) {
     }
   }
 
-  // Animate lost mice gently
+  for (let i = almondPickups.length - 1; i >= 0; i--) {
+    const a = almondPickups[i];
+    a.mesh.position.y = 0.05 + Math.sin(elapsed * 2.1 + a.phase) * 0.05;
+    a.mesh.rotation.y = elapsed * 0.9 + a.phase;
+    if (Math.hypot(a.x - px, a.z - pz) * CELL < 0.92 && almondWaters < MAX_ALMOND) {
+      world.remove(a.mesh);
+      almondPickups.splice(i, 1);
+      almondWaters = Math.min(MAX_ALMOND, almondWaters + 1);
+      gameAudio.cue('pickup');
+      notice(text('almondPickup').replace('{n}', almondWaters));
+      hud();
+    }
+  }
+
   for (const f of friends) {
     f.mesh.position.y = 0.08 + Math.sin(elapsed * 2.2 + f.phase) * 0.08;
     f.mesh.rotation.y = Math.sin(elapsed + f.phase) * 0.25;
@@ -1483,12 +2014,27 @@ function move(dt) {
 function updateEnemies(dt) {
   spottedNoticeCooldown = Math.max(0, spottedNoticeCooldown - dt);
   const hiddenSafely = Boolean(hidingLocker && !lockerEntrySeen);
+  const closedDoors = fireDoors.filter(d => d.closed && !d.broken);
+  const lightActive = flashlightOn && battery > 0 && !hidingLocker;
+  const fwdX = -Math.sin(yaw), fwdZ = -Math.cos(yaw);
+
+  const playerLookingAt = enemy => {
+    if (hiddenSafely || (blackout > 0 && !lightActive)) return false;
+    const dx = enemy.x - px, dz = enemy.z - pz;
+    const dist = Math.hypot(dx, dz);
+    if (dist * CELL > 11 || dist < 0.05) return false;
+    const dot = (dx * fwdX + dz * fwdZ) / dist;
+    return dot > 0.72 && lineClear(px, pz, enemy.x, enemy.z);
+  };
+
   const env = {
     px, pz,
     lineClear: hiddenSafely ? () => false : lineClear,
+    playerLookingAt,
+    closedDoors,
     route, neighbors, clearAt, random: rng, scale: CELL,
     sightScale: difficulty.sight, speedScale: difficulty.speed,
-    blackout: blackout > 0, flashlight: flashlightOn && battery > 0, crouching,
+    blackout: blackout > 0, flashlight: lightActive, crouching,
     exitReady: rescued === GOAL, exit,
     guardPost: exit ? (() => { const p = neighbors(exit.x, exit.z)[0]; return p ? { x: p[0], z: p[1] } : exit; })() : null,
   };
@@ -1498,13 +2044,44 @@ function updateEnemies(dt) {
     const pan = spatialPan(e.x, e.z);
     const distMeters = Math.hypot(e.x - px, e.z - pz) * CELL;
 
-    // Spatialized heavy enemy footsteps so player hears monsters stalking in the dark
+    // Weeping-Watcher eerie neck-tilt freeze feedback
+    if (result.frozen && !e.wasFrozen) {
+      gameAudio.cue('boneCrack', pan);
+      camShake = Math.max(camShake, 0.018);
+      if (!watcherWarned && distMeters < 7) {
+        watcherWarned = true;
+        notice(text('watcherFrozen'));
+      }
+    }
+    e.wasFrozen = Boolean(result.frozen);
+    e.mesh.rotation.z += ((result.frozen ? 0.28 * e.tiltDir : 0) - e.mesh.rotation.z) * Math.min(1, dt * 16);
+
+    // Monster bashing a closed fire door!
+    if (result.bangedDoor) {
+      const door = result.bangedDoor;
+      if (door.bangCooldown <= 0) {
+        door.bangCooldown = 0.95;
+        door.hp--;
+        door.rattle = 1;
+        camShake = Math.max(camShake, distMeters < 8 ? 0.045 : 0.015);
+        if (door.hp <= 0) {
+          door.broken = true;
+          door.closed = false;
+          gameAudio.cue('doorBreak', spatialPan(door.x, door.z));
+          notice(text('doorBroken'));
+        } else {
+          gameAudio.cue('doorBang', spatialPan(door.x, door.z));
+        }
+      }
+    }
+
+    // Spatialized heavy enemy footsteps
     const movedStep = Math.hypot(e.x - e.prevX, e.z - e.prevZ) * CELL;
     e.prevX = e.x; e.prevZ = e.z;
     e.stepDist += movedStep;
     if (e.stepDist > 1.05 && distMeters < 11) {
       e.stepDist = 0;
-      const vol = Math.max(0.05, (1 - distMeters / 11) * (e.state === 'chase' ? 0.45 : 0.24));
+      const vol = Math.max(0.05, (1 - distMeters / 11) * (e.state === 'chase' ? 0.46 : 0.24));
       gameAudio.play('step', vol, 0.58 + rng() * 0.12, pan);
     }
 
@@ -1518,18 +2095,18 @@ function updateEnemies(dt) {
       threatSoundClock = 5;
     }
 
-    const jitter = e.state === 'chase' ? (rng() - 0.5) * 0.045 : 0;
-    e.mesh.position.set(e.x * CELL + jitter, 0.03 + Math.sin(elapsed * 2 + e.phase) * 0.025, e.z * CELL + jitter);
+    const jitter = e.state === 'chase' && !result.frozen ? (rng() - 0.5) * 0.045 : 0;
+    const bobY = result.frozen ? 0.03 : 0.03 + Math.sin(elapsed * 2 + e.phase) * 0.025;
+    e.mesh.position.set(e.x * CELL + jitter, bobY, e.z * CELL + jitter);
     e.mesh.rotation.y = Math.atan2(e.faceX, e.faceZ);
 
-    // Keep patrolling eggs dark & eerie; only reveal subtle stun halo when hit by milk
     const glow = e.mesh.children[1];
     if (e.state === 'stunned') {
       glow.material.color.setHex(0x8ad9ff);
       glow.material.opacity = 0.46;
-    } else if (e.state === 'chase') {
-      glow.material.color.setHex(0xff2018);
-      glow.material.opacity = 0.22;
+    } else if (e.state === 'chase' && !result.frozen) {
+      glow.material.color.setHex(e.kind === 'watcher' ? 0xe0ffff : 0xff2018);
+      glow.material.opacity = 0.2;
     } else {
       glow.material.opacity = 0;
     }
@@ -1537,7 +2114,7 @@ function updateEnemies(dt) {
     const scale = e.mesh.scale.x + (1.25 - e.mesh.scale.x) * Math.min(1, dt * 6);
     e.mesh.scale.setScalar(scale);
 
-    if (!hiddenSafely && e.state === 'chase' && scareCooldown <= 0 &&
+    if (!hiddenSafely && !result.frozen && e.state === 'chase' && scareCooldown <= 0 &&
       distMeters < 1.75 && lineClear(e.x, e.z, px, pz)) {
       triggerScare(e);
     }
@@ -1545,6 +2122,7 @@ function updateEnemies(dt) {
     if (!hiddenSafely && result.attacked) {
       triggerScare(e);
       hp -= difficulty.damage;
+      stats.hitsTaken++;
       damageFlash = 0.45;
       camShake = Math.max(camShake, 0.1);
       gameAudio.play('growl', 0.52, 0.7, pan);
@@ -1560,21 +2138,20 @@ function updateEnemies(dt) {
 }
 
 function updateAtmosphere(dt) {
-  // Cascading Domino Blackout
+  // Cascading Domino Blackout (18–24s unless player pulls a red breaker box!)
   powerClock -= dt;
   if (powerClock <= 0 && blackout <= 0) {
-    blackout = 5.5 + rng() * 3.5;
+    blackout = 18 + rng() * 6;
     blackoutElapsed = 0;
-    powerClock = 28 + rng() * 20;
+    powerClock = 34 + rng() * 20;
     wasBlackout = true;
     notice(text('powerOut'));
     gameAudio.cue('power');
-    camShake = Math.max(camShake, 0.022);
-    // Assign staggered trip delays from farthest light toward the player
+    camShake = Math.max(camShake, 0.024);
     const maxDist = Math.max(1, ...fluorescents.map(f => Math.hypot(f.light.position.x - px * CELL, f.light.position.z - pz * CELL)));
     for (const f of fluorescents) {
       const dist = Math.hypot(f.light.position.x - px * CELL, f.light.position.z - pz * CELL);
-      f.offDelay = Math.max(0, (1 - dist / maxDist) * 1.1);
+      f.offDelay = Math.max(0, (1 - dist / maxDist) * 1.15);
       f.tripped = false;
     }
   }
@@ -1589,10 +2166,9 @@ function updateAtmosphere(dt) {
   }
 
   const lightActive = flashlightOn && battery > 0 && !hidingLocker;
-  baseLight.intensity = blackout > 0 ? 0.035 : lightActive ? 0.30 : 0.14;
-  if (scene.fog) scene.fog.density = blackout > 0 ? 0.145 : 0.088;
+  baseLight.intensity = blackout > 0 ? 0.032 : lightActive ? 0.30 : 0.14;
+  if (scene.fog) scene.fog.density = blackout > 0 ? 0.148 : 0.088;
 
-  // Spatialized true/false mouse cries
   mouseCryClock -= dt;
   if (mouseCryClock <= 0 && friends.length) {
     const fake = rng() < 0.42;
@@ -1622,7 +2198,6 @@ function updateAtmosphere(dt) {
     mouseCryClock = 10 + rng() * 10;
   }
 
-  // Threat & Psychological Fear Director
   let nearest = Infinity, nearestEnemy = null;
   for (const enemy of enemies) {
     if (enemy.state !== 'stunned') {
@@ -1630,22 +2205,31 @@ function updateAtmosphere(dt) {
       if (dist < nearest) { nearest = dist; nearestEnemy = enemy; }
     }
   }
-  const threat = Math.max(0, Math.min(1, (6.5 - nearest) / 5.2));
+  const threat = Math.max(0, Math.min(1, (6.8 - nearest) / 5.4));
   const inDarkness = blackout > 0 || !lightActive;
-  fear = Math.max(0, Math.min(1, fear + ((inDarkness ? 0.045 : -0.025) + threat * 0.14) * dt));
+  if (adrenaline > 0) {
+    fear = Math.max(0, fear - dt * 0.4);
+  } else {
+    fear = Math.max(0, Math.min(1, fear + ((inDarkness ? 0.048 : -0.026) + threat * 0.16) * dt));
+  }
   gameAudio.setThreat(threat, blackout > 0, fear);
 
-  // Psychological horror events (whispers, phantom footsteps behind you, phantom egg rush)
+  // High-fear horror tinnitus ringing
+  tinnitusCooldown = Math.max(0, tinnitusCooldown - dt);
+  if (fear > 0.68 && tinnitusCooldown <= 0) {
+    gameAudio.cue('tinnitus');
+    tinnitusCooldown = 14 + rng() * 8;
+  }
+
+  // Psychological horror events
   hallucinationClock -= dt;
-  if (hallucinationClock <= 0 && !hidingLocker && (fear > 0.28 || blackout > 0 || rescued >= 1)) {
+  if (hallucinationClock <= 0 && !hidingLocker && (fear > 0.25 || blackout > 0 || rescued >= 1)) {
     const roll = rng();
     if (roll < 0.38) {
-      // Close-ear raspy whisper from left or right
       const earPan = rng() < 0.5 ? -0.95 : 0.95;
       gameAudio.cue('whisper', earPan);
       damageFlash = Math.max(damageFlash, 0.08);
     } else if (roll < 0.72) {
-      // Rapid phantom footsteps rushing up behind you (nobody is there when you turn!)
       const currentEntry = entryId;
       for (let k = 0; k < 3; k++) {
         setTimeout(() => {
@@ -1657,24 +2241,23 @@ function updateAtmosphere(dt) {
     } else {
       spawnPhantom();
     }
-    hallucinationClock = Math.max(10, 22 - fear * 10) + rng() * 10;
+    hallucinationClock = Math.max(9, 21 - fear * 10) + rng() * 9;
   }
 
-  // Update phantom rush hallucination
   if (phantom) {
     phantom.life -= dt;
     const dx = px - phantom.x, dz = pz - phantom.z;
     const d = Math.hypot(dx, dz);
     if (d > 0.1) {
-      phantom.x += (dx / d) * (4.6 / CELL) * dt;
-      phantom.z += (dz / d) * (4.6 / CELL) * dt;
+      phantom.x += (dx / d) * (4.8 / CELL) * dt;
+      phantom.z += (dz / d) * (4.8 / CELL) * dt;
       phantom.mesh.position.set(phantom.x * CELL + (rng() - 0.5) * 0.06, 0.04, phantom.z * CELL + (rng() - 0.5) * 0.06);
       phantom.mesh.rotation.y = Math.atan2(dx, dz);
     }
     if (phantom.life <= 0 || d * CELL < 1.15) {
       gameAudio.cue('phantom', spatialPan(phantom.x, phantom.z));
-      camShake = Math.max(camShake, 0.05);
-      damageFlash = Math.max(damageFlash, 0.18);
+      camShake = Math.max(camShake, 0.055);
+      damageFlash = Math.max(damageFlash, 0.2);
       clearPhantom();
     }
   }
@@ -1706,23 +2289,24 @@ function updateAtmosphere(dt) {
     }
   }
 
-  // Flashlight beam with low-battery brownout sputter
   const lowBattFlicker = battery < 24 && Math.sin(elapsed * 42) > 0.78 ? 0.35 : 1;
   const battScale = battery < 12 ? 0.45 + (battery / 12) * 0.55 : 1;
   const torchFlutter = lightActive && (threat > 0.5 || powerClock < 1.5) && Math.sin(elapsed * 47) > 0.91 ? 0.58 : 1;
   torch.intensity = lightActive ? (shotFlash > 0 ? 40 : 28) * battScale * lowBattFlicker * torchFlutter : 0;
 
+  const oxygenDark = hidingLocker ? Math.max(0, (50 - breath) / 50) * 0.65 : 0;
   const red = damageFlash > 0 ? Math.min(0.82, 0.45 + damageFlash) : threat * (0.2 + 0.14 * pulse);
-  const edge = red > 0 ? `rgba(88,6,6,${0.56 + red})` : `rgba(0,0,0,${0.78 + fear * 0.16})`;
+  const edge = red > 0 ? `rgba(88,6,6,${Math.min(0.98, 0.56 + red)})` : `rgba(0,0,0,${Math.min(0.98, 0.78 + fear * 0.18 + oxygenDark)})`;
   const vig = document.querySelector('.br-vignette');
-  if (vig) vig.style.background = `radial-gradient(ellipse at center,transparent ${Math.round(28 - fear * 8)}%,rgba(0,0,0,.55) 68%,${edge} 100%)`;
+  if (vig) vig.style.background = `radial-gradient(ellipse at center,transparent ${Math.max(8, Math.round(28 - fear * 10 - oxygenDark * 18))}%,rgba(0,0,0,.55) 68%,${edge} 100%)`;
   const scan = document.querySelector('.br-scanlines');
-  if (scan) scan.style.opacity = String(0.5 + threat * 0.25 + fear * 0.16 + (blackout > 0 ? 0.14 : 0));
+  if (scan) scan.style.opacity = String(0.5 + threat * 0.25 + fear * 0.18 + (blackout > 0 ? 0.14 : 0));
 
-  const glitchLevel = Math.min(1, threat * 0.72 + fear * 0.35 + (damageFlash > 0 ? 0.9 : 0) + (blackout > 0 ? 0.38 : 0));
+  const glitchLevel = Math.min(1, threat * 0.72 + fear * 0.4 + (damageFlash > 0 ? 0.9 : 0) + (blackout > 0 ? 0.38 : 0));
   screen.style.setProperty('--br-threat', threat.toFixed(3));
+  screen.style.setProperty('--br-fear', fear.toFixed(3));
   screen.style.setProperty('--br-glitch', glitchLevel.toFixed(3));
-  screen.classList.toggle('glitching', glitchLevel > 0.42);
+  screen.classList.toggle('glitching', glitchLevel > 0.4);
 
   threatSoundClock = Math.max(0, threatSoundClock - dt);
   if (threat > 0.6 && threatSoundClock === 0 && nearestEnemy) {
@@ -1754,10 +2338,10 @@ function updateAnomalies() {
     const looking = (-(a.x - px) * Math.sin(yaw) - (a.z - pz) * Math.cos(yaw)) / (d || 1) > 0.25;
     if (a.changed && !a.announced && d < 1.85 && looking) {
       a.announced = true;
-      fear = Math.min(1, fear + 0.35);
+      fear = Math.min(1, fear + 0.38);
       notice(text('wallChanged'));
       gameAudio.cue('anomaly', spatialPan(a.x, a.z));
-      camShake = Math.max(camShake, 0.025);
+      camShake = Math.max(camShake, 0.028);
     }
   }
   if (!secretWall) return;
@@ -1782,7 +2366,10 @@ function frame(t) {
 
   elapsed += dt;
   move(dt);
-  if (running) updateAnomalies();
+  if (running) {
+    updateGlowsticksAndDoors(dt);
+    updateAnomalies();
+  }
 
   scareCooldown = Math.max(0, scareCooldown - dt);
   if (scareTime > 0) {
@@ -1820,7 +2407,7 @@ function enter(preferences) {
   gameAudio.setPreferences(audioPrefs);
   open = true;
   phase = 'intro';
-  screen.classList.remove('playing', 'finale', 'glitching', 'low-hp', 'in-locker');
+  screen.classList.remove('playing', 'finale', 'glitching', 'low-hp', 'in-locker', 'adrenaline');
   flashlightOn = true;
   crouching = false;
   hidingLocker = null;
@@ -1836,9 +2423,12 @@ function enter(preferences) {
   }
 
   clearWorld();
-  friends = []; enemies = []; milkPickups = []; batteryPickups = []; lockers = []; exit = null;
+  friends = []; enemies = []; milkPickups = []; batteryPickups = []; almondPickups = [];
+  lockers = []; fireDoors = []; breakers = []; archiveNotes = []; activeGlowsticks = []; exit = null;
   hp = 100; milk = difficulty.startingMilk; battery = 100; stamina = 100;
+  glowsticks = 4; almondWaters = 1; adrenaline = 0;
   sprintExhausted = false; rescued = 0; elapsed = 0; fear = 0;
+  stats = { notesFound: 0, closeCalls: 0, doorsSlammed: 0, hitsTaken: 0, eggsRepelled: 0 };
   viewmodel.setVisible(false);
   syncMask();
   mask.classList.remove('hide');
@@ -1883,7 +2473,7 @@ function leave() {
   open = false;
   running = false;
   phase = 'lobby';
-  screen.classList.remove('playing', 'finale', 'glitching', 'low-hp', 'crouching', 'in-locker');
+  screen.classList.remove('playing', 'finale', 'glitching', 'low-hp', 'crouching', 'in-locker', 'adrenaline');
   if (raf) { cancelAnimationFrame(raf); raf = 0; }
   if (document.pointerLockElement === canvas) document.exitPointerLock();
   gameAudio.stop();
@@ -1894,10 +2484,11 @@ function leave() {
   sprintTouch = false;
   interactTouchHeld = false;
   crankTouchHeld = false;
+  breathTouchHeld = false;
   startLobbyShowcase();
 }
 
-/* Input listeners attached once */
+/* Input listeners */
 window.addEventListener('resize', resize);
 document.addEventListener('visibilitychange', () => {
   lastTime = performance.now();
@@ -1916,8 +2507,10 @@ window.addEventListener('keydown', e => {
   if (k === 'f' && running && !e.repeat) toggleFlashlight();
   if ((k === 'c' || k === 'Control') && running && !e.repeat) toggleCrouch();
   if (k === 'q' && running && !e.repeat) triggerSonar();
+  if (k === 'g' && running && !e.repeat) throwGlowstick();
+  if (k === 'h' && running && !e.repeat) drinkAlmondWater();
   if (k === 'e' && running && !e.repeat) handleInteractTap();
-  if ((k === ' ' || k === 'Enter') && running && !e.repeat) shoot();
+  if ((k === ' ' || k === 'Enter') && running && !e.repeat && !hidingLocker) shoot();
 });
 window.addEventListener('keyup', e => {
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
@@ -2001,12 +2594,21 @@ document.getElementById('br-fire').addEventListener('pointerdown', e => { e.prev
 flashlightButton.addEventListener('pointerdown', e => { e.preventDefault(); toggleFlashlight(); });
 if (crouchButton) crouchButton.addEventListener('pointerdown', e => { e.preventDefault(); toggleCrouch(); });
 if (sonarButton) sonarButton.addEventListener('pointerdown', e => { e.preventDefault(); triggerSonar(); });
+if (glowstickButton) glowstickButton.addEventListener('pointerdown', e => { e.preventDefault(); throwGlowstick(); });
+if (almondButton) almondButton.addEventListener('pointerdown', e => { e.preventDefault(); drinkAlmondWater(); });
 if (crouchTouchBtn) crouchTouchBtn.addEventListener('pointerdown', e => { e.preventDefault(); toggleCrouch(); });
 if (sonarTouchBtn) sonarTouchBtn.addEventListener('pointerdown', e => { e.preventDefault(); triggerSonar(); });
+if (glowTouchBtn) glowTouchBtn.addEventListener('pointerdown', e => { e.preventDefault(); throwGlowstick(); });
+if (almondTouchBtn) almondTouchBtn.addEventListener('pointerdown', e => { e.preventDefault(); drinkAlmondWater(); });
 if (interactTouchBtn) {
   interactTouchBtn.addEventListener('pointerdown', e => { e.preventDefault(); interactTouchHeld = true; handleInteractTap(); });
   interactTouchBtn.addEventListener('pointerup', () => { interactTouchHeld = false; });
   interactTouchBtn.addEventListener('pointercancel', () => { interactTouchHeld = false; });
+}
+if (breathTouchBtn) {
+  breathTouchBtn.addEventListener('pointerdown', e => { e.preventDefault(); breathTouchHeld = true; });
+  breathTouchBtn.addEventListener('pointerup', () => { breathTouchHeld = false; });
+  breathTouchBtn.addEventListener('pointercancel', () => { breathTouchHeld = false; });
 }
 if (crankTouchBtn) {
   crankTouchBtn.addEventListener('pointerdown', e => { e.preventDefault(); crankTouchHeld = true; });
@@ -2028,8 +2630,10 @@ window.Backrooms3D = {
   pause,
   setAudioPrefs: prefs => { audioPrefs = { ...audioPrefs, ...prefs }; gameAudio.setPreferences(audioPrefs); },
   debug: () => ({
-    hp, milk, battery, rescued, crouching, hiding: Boolean(hidingLocker), fear, difficulty: difficultyKey,
-    enemies: enemies.map(e => ({ x: e.x, z: e.z, state: e.state })),
-    friends: friends.length, lockers: lockers.length, batteries: batteryPickups.length, exit, px, pz, phase,
+    hp, milk, battery, glowsticks, almondWaters, adrenaline, rescued, crouching,
+    hiding: Boolean(hidingLocker), breath, fear, difficulty: difficultyKey, stats,
+    enemies: enemies.map(e => ({ x: e.x, z: e.z, kind: e.kind, state: e.state })),
+    friends: friends.length, lockers: lockers.length, fireDoors: fireDoors.length,
+    breakers: breakers.length, notes: archiveNotes.length, exit, px, pz, phase,
   }),
 };
