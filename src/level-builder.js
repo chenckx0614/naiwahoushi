@@ -210,15 +210,14 @@ export function createFireDoor(CELL) {
   return { group, pivot, doorMat };
 }
 
-/* Wall-mounted emergency electrical breaker box to restore blackouts early */
-export function createBreakerBox() {
+/* Wall-mounted emergency electrical breaker box (uses emissive halo instead of extra PointLight) */
+export function createBreakerBox(softGlowTex) {
   const group = new THREE.Group();
   const boxMat = new THREE.MeshStandardMaterial({ color: 0x3b423b, roughness: 0.58, metalness: 0.62 });
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x161814, roughness: 0.7 });
   const handleMat = new THREE.MeshStandardMaterial({ color: 0xc93b2e, roughness: 0.45, metalness: 0.35 });
 
   const body = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.74, 0.16), boxMat);
-  body.castShadow = true;
   body.receiveShadow = true;
   group.add(body);
 
@@ -227,9 +226,22 @@ export function createBreakerBox() {
   group.add(panel);
 
   const lampMat = new THREE.MeshBasicMaterial({ color: 0x4bffb0 });
-  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 8), lampMat);
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.052, 10, 8), lampMat);
   lamp.position.set(-0.14, 0.25, 0.095);
   group.add(lamp);
+
+  const haloMat = new THREE.MeshBasicMaterial({
+    map: softGlowTex,
+    color: 0x4bffb0,
+    transparent: true,
+    opacity: 0.55,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
+  const halo = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.72), haloMat);
+  halo.position.set(-0.14, 0.25, 0.145);
+  group.add(halo);
 
   // Pullable lever pivot
   const lever = new THREE.Group();
@@ -242,11 +254,7 @@ export function createBreakerBox() {
   lever.add(arm, grip);
   group.add(lever);
 
-  const light = new THREE.PointLight(0x4bffb0, 1.4, 4.5, 2);
-  light.position.set(0, 0.25, 0.28);
-  group.add(light);
-
-  return { group, lever, lampMat, light };
+  return { group, lever, lampMat, haloMat };
 }
 
 /* Iconic Backrooms Almond Water bottle pickup (heals HP, clears fear, grants adrenaline sprint) */
@@ -293,30 +301,41 @@ export function createAlmondWaterPickup(softGlowTex) {
   return group;
 }
 
-/* Throwable chemical glowstick (light beacon + maze breadcrumb + sound lure) */
-export function createGlowstickMesh(colorHex = 0x52ffbb, withLight = true) {
+/* Throwable chemical glowstick mesh (uses shared pre-allocated PointLight pool to avoid shader stalls!) */
+export function createGlowstickMesh(colorHex = 0x52ffbb, softGlowTex = null) {
   const group = new THREE.Group();
   const tubeMat = new THREE.MeshBasicMaterial({ color: colorHex });
   const capMat = new THREE.MeshStandardMaterial({ color: 0x161816, roughness: 0.6 });
 
-  const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.22, 8), tubeMat);
+  const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.24, 8), tubeMat);
   tube.rotation.z = Math.PI / 2;
   group.add(tube);
 
-  for (const x of [-0.115, 0.115]) {
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.025, 8), capMat);
+  for (const x of [-0.125, 0.125]) {
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.025, 8), capMat);
     cap.rotation.z = Math.PI / 2;
     cap.position.x = x;
     group.add(cap);
   }
 
-  let light = null;
-  if (withLight) {
-    light = new THREE.PointLight(colorHex, 2.6, 6.2, 1.8);
-    light.position.y = 0.14;
-    group.add(light);
+  if (softGlowTex) {
+    const glow = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.95, 0.95),
+      new THREE.MeshBasicMaterial({
+        map: softGlowTex,
+        color: colorHex,
+        transparent: true,
+        opacity: 0.55,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+      })
+    );
+    glow.rotation.x = -Math.PI / 2;
+    glow.position.y = 0.015;
+    group.add(glow);
   }
-  return { group, light };
+  return { group };
 }
 
 /* Collectible survivor archive dossier/cassette note on the carpet */
@@ -489,7 +508,7 @@ export function buildIndustrialExit(world, exit, approach, CELL, GOAL) {
 /* Build complete Level 0 architecture: walls, distinct freestanding pillars, doorway arches, vents, props, lights */
 export function buildLevelArchitecture(world, grid, N, CELL, rng, exit) {
   const wallMat = createWallMaterial();
-  const pillarMat = createPillarMaterial();
+  const pillarMat = createPillarMaterial(wallMat);
   const floorMat = createFloorMaterial(N / 2.2);
   const ceilMat = createCeilingMaterial(N / 2.2);
 
@@ -788,30 +807,36 @@ export function buildLevelArchitecture(world, grid, N, CELL, rng, exit) {
     }
   }
 
-  // Fluorescent ceiling fixtures & point lights
+  // Fluorescent ceiling fixtures + a compact pool of 4 reusable PointLights that dynamically track nearest fixtures
   const fluorescents = [];
   let fixtureCount = 0;
-  let pointCount = 0;
   for (let z = 1; z < N - 1; z++) {
     for (let x = 1; x < N - 1; x++) {
-      if (!grid[z][x] && (x + z * 3) % 13 === 0 && fixtureCount < 28) {
+      if (!grid[z][x] && (x + z * 3) % 11 === 0 && fixtureCount < 32) {
         const { group, panel } = createFluorescentFixture(CELL);
         group.position.set(x * CELL, 2.97, z * CELL);
         world.add(group);
+        fluorescents.push({
+          xWorld: x * CELL,
+          zWorld: z * CELL,
+          panel,
+          phase: rng() * 10,
+          faulty: fixtureCount % 4 === 0,
+        });
         fixtureCount++;
-        if (pointCount < 8 && (x + z) % 3 === 0) {
-          const light = new THREE.PointLight(0xffe7a3, 4.8, 9.2, 1.85);
-          light.position.set(x * CELL, 2.66, z * CELL);
-          world.add(light);
-          fluorescents.push({ light, panel, phase: rng() * 10, faulty: pointCount % 2 === 0 });
-          pointCount++;
-        }
       }
     }
   }
+  const ceilingLightPool = [];
+  for (let i = 0; i < 4; i++) {
+    const light = new THREE.PointLight(0xffeaa8, 6.4, 15.5, 1.38);
+    light.position.set(0, 2.66, 0);
+    world.add(light);
+    ceilingLightPool.push(light);
+  }
 
   const wallRayTargets = pillarMesh ? [wallMesh, pillarMesh] : [wallMesh];
-  return { wallMesh, wallRayTargets, fluorescents };
+  return { wallMesh, wallRayTargets, fluorescents, ceilingLightPool };
 }
 
 /* Build a dedicated live 3D Backrooms Level 0 corridor showcase for the cinematic Lobby background */
@@ -820,7 +845,7 @@ export function buildMenuShowcase(scene) {
   scene.add(group);
 
   const wallMat = createWallMaterial();
-  const pillarMat = createPillarMaterial();
+  const pillarMat = createPillarMaterial(wallMat);
   const floorMat = createFloorMaterial(6);
   const ceilMat = createCeilingMaterial(6);
   const trimMat = new THREE.MeshStandardMaterial({ color: 0x35301c, roughness: 0.72, metalness: 0.18 });

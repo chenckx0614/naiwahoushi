@@ -212,54 +212,74 @@ export function createDustSystem(world, count = 150) {
   };
 }
 
-/* Milk throw droplet stream + burst splash on impact */
+/* Pooled milk throw droplet stream + burst splash (zero per-shot Mesh/scene allocations) */
 export function createMilkSplashSystem(world) {
-  const droplets = [];
-  const geo = new THREE.SphereGeometry(0.04, 6, 5);
+  const POOL_SIZE = 48;
+  const geo = new THREE.SphereGeometry(0.04, 5, 4);
   const mat = new THREE.MeshBasicMaterial({ color: 0xfffef4, transparent: true, opacity: 0.94 });
-
-  function spawn(pos, vel, life, scale = 1) {
+  const pool = [];
+  for (let i = 0; i < POOL_SIZE; i++) {
     const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.copy(pos);
-    mesh.scale.setScalar(scale);
+    mesh.visible = false;
     world.add(mesh);
-    droplets.push({ mesh, vel, life, maxLife: life, scale });
+    pool.push({ mesh, vel: new THREE.Vector3(), life: 0, maxLife: 1, scale: 1, active: false });
+  }
+  let cursor = 0;
+  const startVec = new THREE.Vector3();
+
+  function spawn(pos, vx, vy, vz, life, scale = 1) {
+    const d = pool[cursor];
+    cursor = (cursor + 1) % POOL_SIZE;
+    d.mesh.position.copy(pos);
+    d.mesh.scale.setScalar(scale);
+    d.mesh.visible = true;
+    d.vel.set(vx, vy, vz);
+    d.life = life;
+    d.maxLife = life;
+    d.scale = scale;
+    d.active = true;
   }
 
   return {
     throwMilk(origin, direction, rightVec, hitPoint = null) {
-      const start = origin.clone()
+      startVec.copy(origin)
         .addScaledVector(rightVec, 0.24)
-        .add(new THREE.Vector3(0, -0.17, 0))
         .addScaledVector(direction, 0.38);
+      startVec.y -= 0.17;
 
-      for (let i = 0; i < 18; i++) {
+      for (let i = 0; i < 16; i++) {
         const speed = 7.8 + Math.random() * 4.5;
-        const vel = direction.clone().multiplyScalar(speed);
-        vel.x += (Math.random() - 0.5) * 0.9;
-        vel.y += (Math.random() - 0.3) * 0.65 + 0.5;
-        vel.z += (Math.random() - 0.5) * 0.9;
-        spawn(start, vel, 0.28 + Math.random() * 0.2, 0.65 + Math.random() * 0.85);
+        spawn(
+          startVec,
+          direction.x * speed + (Math.random() - 0.5) * 0.9,
+          direction.y * speed + (Math.random() - 0.3) * 0.65 + 0.5,
+          direction.z * speed + (Math.random() - 0.5) * 0.9,
+          0.26 + Math.random() * 0.18,
+          0.65 + Math.random() * 0.85
+        );
       }
 
       if (hitPoint) {
-        for (let i = 0; i < 22; i++) {
-          const vel = new THREE.Vector3(
+        for (let i = 0; i < 18; i++) {
+          spawn(
+            hitPoint,
             (Math.random() - 0.5) * 3.8,
             0.85 + Math.random() * 2.6,
-            (Math.random() - 0.5) * 3.8
+            (Math.random() - 0.5) * 3.8,
+            0.34 + Math.random() * 0.26,
+            0.8 + Math.random() * 1.0
           );
-          spawn(hitPoint, vel, 0.38 + Math.random() * 0.28, 0.8 + Math.random() * 1.0);
         }
       }
     },
     update(dt) {
-      for (let i = droplets.length - 1; i >= 0; i--) {
-        const d = droplets[i];
+      for (let i = 0; i < POOL_SIZE; i++) {
+        const d = pool[i];
+        if (!d.active) continue;
         d.life -= dt;
         if (d.life <= 0 || d.mesh.position.y <= 0.02) {
-          world.remove(d.mesh);
-          droplets.splice(i, 1);
+          d.active = false;
+          d.mesh.visible = false;
           continue;
         }
         d.vel.y -= 9.8 * dt;

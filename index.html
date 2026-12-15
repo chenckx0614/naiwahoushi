@@ -240,14 +240,14 @@
   .br-scanlines { z-index: 2; background: repeating-linear-gradient(0deg, rgba(0,0,0,0.085) 0 1px, transparent 1px 4px); opacity: 0.5; }
   .br-grain {
     z-index: 2;
-    opacity: calc(0.055 + var(--br-threat, 0) * 0.14);
+    opacity: calc(0.045 + var(--br-threat, 0) * 0.11);
     background-image:
-      radial-gradient(rgba(255,246,205,0.4) 1px, transparent 0),
-      radial-gradient(rgba(0,0,0,0.48) 1px, transparent 0);
+      radial-gradient(rgba(255,246,205,0.28) 1px, transparent 0),
+      radial-gradient(rgba(0,0,0,0.34) 1px, transparent 0);
     background-size: 6px 6px, 9px 9px;
     background-position: 0 0, 3px 4px;
-    mix-blend-mode: overlay;
-    animation: grain-shift 0.2s steps(3, end) infinite;
+    will-change: transform;
+    animation: grain-shift 0.25s steps(3, end) infinite;
   }
   @keyframes grain-shift {
     0% { transform: translate(0, 0); }
@@ -328,7 +328,7 @@
     position: absolute; z-index: 8; left: 50%; bottom: 108px;
     transform: translate(-50%, 8px); min-width: 240px; max-width: 84vw;
     padding: 9px 18px 11px; border: 1px solid rgba(232,207,122,0.5);
-    background: rgba(10, 12, 8, 0.86); backdrop-filter: blur(6px);
+    background: rgba(10, 12, 8, 0.9);
     text-align: center; pointer-events: none;
     opacity: 0; transition: opacity 0.18s ease, transform 0.18s ease;
   }
@@ -349,7 +349,7 @@
     position: absolute; z-index: 9; left: 50%; top: 24%;
     transform: translate(-50%, -6px); width: min(320px, 84vw);
     padding: 11px 16px; border: 1px solid rgba(255, 92, 76, 0.55);
-    background: rgba(14, 7, 6, 0.88); backdrop-filter: blur(6px);
+    background: rgba(14, 7, 6, 0.92);
     text-align: center; pointer-events: none;
     opacity: 0; transition: opacity 0.2s ease, transform 0.2s ease;
   }
@@ -417,9 +417,9 @@
   .cam-top-left { display: flex; align-items: center; gap: 14px; pointer-events: auto; }
   #br-back {
     height: 30px; padding: 0 11px; cursor: pointer;
-    border: 1px solid rgba(232,207,122,0.34); background: rgba(12,13,9,0.62);
+    border: 1px solid rgba(232,207,122,0.34); background: rgba(12,13,9,0.74);
     color: var(--ink); font: 700 10px var(--mono); letter-spacing: 0.1em;
-    backdrop-filter: blur(4px); transition: all 0.15s;
+    transition: all 0.15s;
   }
   #br-back:hover { border-color: var(--accent); background: rgba(232,207,122,0.16); }
   .rec-cluster {
@@ -435,8 +435,7 @@
   .cam-top-right {
     display: flex; align-items: center; gap: 12px;
     padding: 6px 12px; border-right: 2px solid var(--accent);
-    background: linear-gradient(270deg, rgba(12,13,9,0.74), rgba(12,13,9,0.22));
-    backdrop-filter: blur(4px);
+    background: linear-gradient(270deg, rgba(12,13,9,0.82), rgba(12,13,9,0.32));
   }
   #br-rescued-dots { display: flex; align-items: center; gap: 6px; }
   #br-rescued-dots .dot {
@@ -460,7 +459,7 @@
     position: absolute; z-index: 8; left: 50%; top: 76px;
     transform: translate(-50%, -8px); max-width: min(82vw, 560px);
     padding: 8px 18px; border-left: 2px solid var(--accent); border-right: 2px solid var(--accent);
-    background: rgba(11, 12, 8, 0.86); backdrop-filter: blur(6px);
+    background: rgba(11, 12, 8, 0.9);
     color: #f6e9b6; font: 700 12px var(--sans); letter-spacing: 0.08em; text-align: center;
     opacity: 0; transition: opacity 0.22s ease, transform 0.22s ease; pointer-events: none;
   }
@@ -471,8 +470,7 @@
     position: absolute; z-index: 6; left: 26px; bottom: 24px;
     display: flex; flex-direction: column; gap: 9px; width: 224px;
     padding: 12px 14px; border-left: 2px solid rgba(232,207,122,0.55);
-    background: linear-gradient(90deg, rgba(11,12,8,0.78), rgba(11,12,8,0.22));
-    backdrop-filter: blur(4px);
+    background: linear-gradient(90deg, rgba(11,12,8,0.84), rgba(11,12,8,0.32));
   }
   .stat-row { display: flex; flex-direction: column; gap: 4px; }
   .stat-head {
@@ -514,9 +512,9 @@
   }
   .chip-btn {
     padding: 7px 13px; cursor: pointer;
-    border: 1px solid rgba(232,207,122,0.4); background: rgba(12,13,9,0.72);
+    border: 1px solid rgba(232,207,122,0.4); background: rgba(12,13,9,0.8);
     color: var(--ink); font: 700 11px var(--sans); letter-spacing: 0.06em;
-    backdrop-filter: blur(4px); transition: all 0.15s;
+    transition: all 0.15s;
   }
   .chip-btn:hover { border-color: var(--accent); }
   .chip-btn.off { color: #7c7964; border-color: rgba(255,255,255,0.16); }

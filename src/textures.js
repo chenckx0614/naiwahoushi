@@ -200,8 +200,15 @@ export function createWallMaterial() {
   });
 }
 
-/* Slightly darker, reinforced concrete/wallpapered pillar material */
-export function createPillarMaterial() {
+/* Slightly darker, reinforced concrete/wallpapered pillar material (shares maps with wall for speed) */
+export function createPillarMaterial(wallMat) {
+  if (wallMat) {
+    const mat = wallMat.clone();
+    mat.color = new THREE.Color(0xd2caa2);
+    mat.roughness = 0.86;
+    mat.userData.sharedTextures = true;
+    return mat;
+  }
   const mat = createWallMaterial();
   mat.color = new THREE.Color(0xd2caa2);
   mat.roughness = 0.86;

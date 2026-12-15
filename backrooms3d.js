@@ -29,6 +29,8 @@ const mask = document.getElementById('br-mask');
 const scareOverlay = document.getElementById('br-scare');
 const crosshair = document.getElementById('br-crosshair');
 const sonarWave = document.getElementById('br-sonar-wave');
+const vignetteEl = document.querySelector('.br-vignette');
+const scanlinesEl = document.querySelector('.br-scanlines');
 const flashlightButton = document.getElementById('br-flashlight');
 const crouchButton = document.getElementById('br-crouch');
 const sonarButton = document.getElementById('br-sonar-btn');
@@ -169,8 +171,8 @@ const copy = {
     breakerPulled: '总闸已合上！灯光恢复，但巨响惊动了走廊里的东西！',
     doorSlammed: '已反手甩上防火铁门！',
     doorBroken: '警告：防火铁门被奶蛋撞碎了！',
-    mouseCry: '{direction}传来微弱的奶鼠呼救声',
-    falseCry: '{direction}传来诡异重复的鼠叫，紧接着是抓墙声…',
+    mouseCry: '{direction}传来微弱的奶鼠歌声',
+    falseCry: '{direction}传来诡异重复的歌声，紧接着是抓墙声…',
     wallChanged: '这面墙刚才……是这样的吗？',
     noclip: 'E · 穿过空间裂隙',
     hidePrompt: 'E · 躲进铁皮柜',
@@ -245,8 +247,8 @@ const copy = {
     breakerPulled: 'BREAKER PULLED! Lights back on — the noise echoed far!',
     doorSlammed: 'FIRE DOOR SLAMMED SHUT!',
     doorBroken: 'THE EGG BROKE THROUGH A FIRE DOOR!',
-    mouseCry: 'A mouse cries {direction}.',
-    falseCry: 'A repeating cry echoes {direction}, followed by scratching…',
+    mouseCry: 'Faint mouse singing echoes {direction}.',
+    falseCry: 'A distorted song repeats {direction}, followed by scratching…',
     wallChanged: 'Was that wall always like this?',
     noclip: 'E · ENTER BREACH',
     hidePrompt: 'E · HIDE IN LOCKER',
@@ -275,11 +277,19 @@ let exitLight, exitMaterial, exitSignMaterial, exitDoor, exitIndicators = [], ex
 let torch, baseLight, viewmodel = null, menuShowcase = null, menuRaf = 0;
 let friends = [], enemies = [], milkPickups = [], batteryPickups = [], almondPickups = [];
 let lockers = [], fireDoors = [], breakers = [], archiveNotes = [], activeGlowsticks = [];
-let fluorescents = [], anomalies = [], secretWall = null;
+let fluorescents = [], ceilingLightPool = [], glowLightPool = [], anomalies = [], secretWall = null;
 let dustSystem = null, milkSplash = null, softGlowTex = null;
 let scareModel = null, scareTime = 0, scareCooldown = 0;
 let phantom = null;
 let raf = 0;
+let glowLightCursor = 0, domFxClock = 0, lastClockStr = '';
+
+// Reusable scratch objects for zero-GC hot paths
+const _tmpDir = new THREE.Vector3();
+const _tmpUp = new THREE.Vector3(0, 1, 0);
+const _tmpRight = new THREE.Vector3();
+const _tmpHit = new THREE.Vector3();
+const _raycaster = new THREE.Raycaster();
 
 const gameAudio = createGameAudio();
 let open = false, running = false, phase = 'lobby', hadPointerLock = false, lockAttempted = false;
@@ -676,10 +686,12 @@ function clearWorld() {
   });
   geometries.forEach(g => g.dispose());
   materials.forEach(m => {
-    if (m.map && m.map !== softGlowTex) m.map.dispose();
-    if (m.normalMap) m.normalMap.dispose();
-    if (m.bumpMap) m.bumpMap.dispose();
-    if (m.roughnessMap) m.roughnessMap.dispose();
+    if (!m.userData?.sharedTextures) {
+      if (m.map && m.map !== softGlowTex) m.map.dispose();
+      if (m.normalMap) m.normalMap.dispose();
+      if (m.bumpMap) m.bumpMap.dispose();
+      if (m.roughnessMap) m.roughnessMap.dispose();
+    }
     m.dispose();
   });
   world = null;
@@ -689,6 +701,8 @@ function clearWorld() {
   exitIndicators = [];
   exitEdges = [];
   fluorescents = [];
+  ceilingLightPool = [];
+  glowLightPool = [];
   anomalies = [];
   milkPickups = [];
   batteryPickups = [];
@@ -740,6 +754,17 @@ function buildWorld() {
   const arch = buildLevelArchitecture(world, grid, N, CELL, rng, exit);
   wallRayTargets = arch.wallRayTargets;
   fluorescents = arch.fluorescents.map(f => ({ ...f, offDelay: 0, tripped: false }));
+  ceilingLightPool = arch.ceilingLightPool;
+
+  // Pre-allocate 2 reusable glowstick PointLights so throwing glowsticks NEVER triggers WebGL shader recompile!
+  glowLightPool = [];
+  glowLightCursor = 0;
+  for (let i = 0; i < 2; i++) {
+    const gl = new THREE.PointLight(0x52ffbb, 0, 7.5, 1.6);
+    gl.position.set(0, -10, 0);
+    world.add(gl);
+    glowLightPool.push({ light: gl, owner: null });
+  }
 
   const fromStart = distances(1, 1);
   const approach = neighbors(exit.x, exit.z).sort((a, b) => fromStart[a[1]][a[0]] - fromStart[b[1]][b[0]])[0];
@@ -767,15 +792,19 @@ function buildWorld() {
     return { ...spot, mesh, seen: false, changed: false, announced: false };
   });
 
+  if (!softGlowTex) softGlowTex = createSoftGlowTexture('rgba(255,255,255,0.9)', 'rgba(255,255,255,0)');
+
   if (data.secret) {
     const material = new THREE.MeshBasicMaterial({ color: 0x7affd0, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
     const mesh = wallPanel(data.secret, material, 1.38, 2.25);
     mesh.visible = false;
-    const light = new THREE.PointLight(0x52ffc0, 0, 4.5, 2);
-    light.position.copy(mesh.position);
-    light.position.y = 1.28;
-    world.add(light);
-    secretWall = { ...data.secret, mesh, light, material, xWorld: mesh.position.x, zWorld: mesh.position.z };
+    const haloMat = new THREE.MeshBasicMaterial({
+      map: softGlowTex, color: 0x52ffc0, transparent: true, opacity: 0,
+      depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    });
+    const halo = wallPanel(data.secret, haloMat, 2.2, 2.5);
+    halo.visible = false;
+    secretWall = { ...data.secret, mesh, halo, haloMat, material, xWorld: mesh.position.x, zWorld: mesh.position.z };
   }
 
   // Hiding lockers
@@ -799,7 +828,7 @@ function buildWorld() {
   // Emergency electrical breaker boxes
   breakers = data.breakerSpots.map(spot => {
     const [dx, dz] = spot.side;
-    const rig = createBreakerBox();
+    const rig = createBreakerBox(softGlowTex);
     const xWorld = (spot.x + dx * 0.5) * CELL - dx * 0.1;
     const zWorld = (spot.z + dz * 0.5) * CELL - dz * 0.1;
     rig.group.position.set(xWorld, 1.35, zWorld);
@@ -907,35 +936,37 @@ function buildWorld() {
   pitch = 0;
   camera.position.set(px * CELL, currentEye, pz * CELL);
   camera.rotation.set(pitch, yaw, 0, 'YXZ');
-  scene.fog = new THREE.FogExp2(0x111009, 0.088);
+  scene.fog = new THREE.FogExp2(0x222014, 0.062);
+  // Pre-compile all WebGL shaders while loading mask is visible to eliminate in-game hitches
+  if (renderer) renderer.compile(scene, camera);
 }
 
 function initRenderer() {
   if (renderer) return true;
   try {
     const touch = matchMedia('(pointer:coarse)').matches;
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: !touch, powerPreference: 'high-performance' });
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.1;
+    renderer.toneMappingExposure = 1.28;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x111009);
-    baseLight = new THREE.HemisphereLight(0xa89d6c, 0x090a06, 0.30);
+    scene.background = new THREE.Color(0x222014);
+    baseLight = new THREE.HemisphereLight(0xd8cda0, 0x262417, 0.62);
     scene.add(baseLight);
 
-    camera = new THREE.PerspectiveCamera(76, 1, 0.04, 55);
-    torch = new THREE.SpotLight(0xfff1c6, 28, 15.5, 0.54, 0.68, 1.5);
+    camera = new THREE.PerspectiveCamera(76, 1, 0.04, 48);
+    torch = new THREE.SpotLight(0xfff3cc, 36, 20, 0.64, 0.72, 1.35);
     torch.position.set(-0.22, -0.18, -0.2);
     torch.target.position.set(0, -0.05, -1);
     torch.castShadow = true;
-    const shadowSize = touch ? 512 : 1024;
+    const shadowSize = touch ? 384 : 512;
     torch.shadow.mapSize.set(shadowSize, shadowSize);
     torch.shadow.camera.near = 0.25;
-    torch.shadow.camera.far = 16;
-    torch.shadow.bias = -0.0009;
+    torch.shadow.camera.far = 15;
+    torch.shadow.bias = -0.0012;
     camera.add(torch, torch.target);
 
     viewmodel = createViewmodel(camera);
@@ -955,9 +986,9 @@ function startLobbyShowcase() {
   stopLobbyShowcase();
   clearWorld();
   viewmodel.setVisible(false);
-  torch.intensity = 10;
-  baseLight.intensity = 0.28;
-  scene.fog = new THREE.FogExp2(0x111009, 0.088);
+  torch.intensity = 16;
+  baseLight.intensity = 0.52;
+  scene.fog = new THREE.FogExp2(0x201e13, 0.068);
   menuShowcase = buildMenuShowcase(scene);
   const startTs = performance.now();
   function loop(now) {
@@ -982,7 +1013,7 @@ function resize() {
   const w = Math.max(1, canvas.clientWidth);
   const h = Math.max(1, canvas.clientHeight);
   const touch = matchMedia('(pointer:coarse)').matches;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, touch ? 1.15 : 1.5));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, touch ? 1.0 : 1.25));
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
@@ -1217,7 +1248,7 @@ function triggerSonar() {
   objective();
 }
 
-/* Throw a chemical glowstick (G): physical arc, lasting light beacon, & patrol lure */
+/* Throw a chemical glowstick (G): uses pre-allocated PointLight pool (zero shader recompile stall!) */
 function throwGlowstick() {
   if (!running || hidingLocker) return;
   if (glowsticks <= 0) { notice(text('glowEmpty')); return; }
@@ -1225,27 +1256,32 @@ function throwGlowstick() {
   gameAudio.cue('glowstick');
   hud();
 
-  // Cap active point lights to 4 so frame rate stays silky on mobile
-  const lit = activeGlowsticks.filter(g => g.light);
-  if (lit.length >= 4) {
-    const oldest = lit[0];
-    oldest.group.remove(oldest.light);
-    oldest.light = null;
-  }
-
   const colorHex = activeGlowsticks.length % 2 === 0 ? 0x52ffbb : 0xffc857;
-  const { group, light } = createGlowstickMesh(colorHex, true);
+  const { group } = createGlowstickMesh(colorHex, softGlowTex);
   camera.updateMatrixWorld(true);
-  const dir = camera.getWorldDirection(new THREE.Vector3());
-  const pos = camera.position.clone().addScaledVector(dir, 0.45);
-  pos.y -= 0.14;
-  group.position.copy(pos);
+  camera.getWorldDirection(_tmpDir);
+  group.position.copy(camera.position).addScaledVector(_tmpDir, 0.45);
+  group.position.y -= 0.14;
   group.rotation.set(rng() * 3, rng() * 3, rng() * 3);
   world.add(group);
 
-  const vel = dir.clone().multiplyScalar(5.8);
+  const vel = _tmpDir.clone().multiplyScalar(5.8);
   vel.y += 1.65;
-  activeGlowsticks.push({ group, light, vel, settled: false, lured: false });
+  const stick = { group, colorHex, vel, settled: false, lured: false, lightSlot: null };
+
+  // Bind one of the pre-allocated PointLights from glowLightPool (zero scene graph light changes!)
+  if (glowLightPool.length) {
+    const slot = glowLightPool[glowLightCursor];
+    glowLightCursor = (glowLightCursor + 1) % glowLightPool.length;
+    if (slot.owner) slot.owner.lightSlot = null;
+    slot.owner = stick;
+    slot.light.color.setHex(colorHex);
+    slot.light.intensity = 3.2;
+    slot.light.position.set(group.position.x, group.position.y + 0.18, group.position.z);
+    stick.lightSlot = slot;
+  }
+
+  activeGlowsticks.push(stick);
   notice(text('glowThrown'));
 }
 
@@ -1500,15 +1536,25 @@ function end(win, secret = false) {
     const duration = gameAudio.playEnding();
     setTimeout(() => { if (!running && phase === 'win') gameAudio.pause(); }, (duration + 0.1) * 1000);
   } else {
-    gameAudio.play('growl', 0.55, 0.6);
-    setTimeout(() => { if (!running && phase === 'lose') gameAudio.pause(); }, 700);
+    gameAudio.triggerEggVoice(0.95, 0);
+    setTimeout(() => { if (!running && phase === 'lose') gameAudio.pause(); }, 1500);
   }
 }
 
 function clearScare() {
   scareTime = 0;
-  if (scareModel) { camera?.remove(scareModel); scareModel = null; }
+  if (scareModel) {
+    camera?.remove(scareModel);
+    scareModel.traverse(o => {
+      if (o.isMesh && o.userData.scareClonedMat && o.material) {
+        if (Array.isArray(o.material)) o.material.forEach(m => m.dispose());
+        else o.material.dispose();
+      }
+    });
+    scareModel = null;
+  }
   scareOverlay.classList.remove('active');
+  if (running && viewmodel) viewmodel.setVisible(!hidingLocker);
 }
 
 function toggleFlashlight() {
@@ -1536,13 +1582,31 @@ function triggerScare(enemy) {
   scareCooldown = 10;
   scareTime = 0.72;
   camShake = Math.max(camShake, 0.14);
+  if (viewmodel) viewmodel.setVisible(false);
   scareModel = enemy.mesh.clone(true);
-  scareModel.position.set(0, -0.82, -1.25);
+  // Render jumpscare in front of walls (depthTest: false) and keep safe scale/Z so it never clips camera near plane
+  scareModel.traverse(o => {
+    if (o.isMesh && o.material) {
+      o.renderOrder = 999;
+      o.frustumCulled = false;
+      const cloneMat = m => {
+        const c = m.clone();
+        c.depthTest = false;
+        c.depthWrite = false;
+        return c;
+      };
+      o.material = Array.isArray(o.material) ? o.material.map(cloneMat) : cloneMat(o.material);
+      o.userData.scareClonedMat = true;
+    }
+  });
+  // Hide floor glow plane on cloned jumpscare model
+  if (scareModel.children[1]) scareModel.children[1].visible = false;
+  scareModel.position.set(0, -0.52, -1.28);
   scareModel.rotation.set(0, Math.PI, 0);
-  scareModel.scale.setScalar(2.45);
+  scareModel.scale.setScalar(1.22);
   camera.add(scareModel);
   scareOverlay.classList.add('active');
-  gameAudio.play('growl', 0.95, 0.52);
+  gameAudio.triggerEggVoice(1.05, 0);
   gameAudio.cue('jumpscare');
   damageFlash = 0.45;
 }
@@ -1563,25 +1627,27 @@ function shoot() {
 
   camera.updateMatrixWorld(true);
   const origin = camera.position;
-  const direction = camera.getWorldDirection(new THREE.Vector3());
-  const raycaster = new THREE.Raycaster(origin, direction, 0, MILK_RANGE);
-  const wallHit = wallRayTargets.length ? raycaster.intersectObjects(wallRayTargets, false)[0] : null;
+  camera.getWorldDirection(_tmpDir);
+  _raycaster.set(origin, _tmpDir);
+  _raycaster.near = 0;
+  _raycaster.far = MILK_RANGE;
+  const wallHit = wallRayTargets.length ? _raycaster.intersectObjects(wallRayTargets, false)[0] : null;
   const wallDistance = wallHit?.distance ?? Infinity;
-  const { target, blocked } = findShotTarget(origin, direction, wallDistance, enemies, CELL);
-  const rightVec = new THREE.Vector3().crossVectors(direction, new THREE.Vector3(0, 1, 0)).normalize();
-  const hitPoint = target ? new THREE.Vector3(target.x * CELL, 0.82, target.z * CELL) : (wallHit ? wallHit.point : null);
-  milkSplash?.throwMilk(origin, direction, rightVec, hitPoint);
+  const { target, blocked } = findShotTarget(origin, _tmpDir, wallDistance, enemies, CELL);
+  _tmpRight.crossVectors(_tmpDir, _tmpUp).normalize();
+  const hitPoint = target ? _tmpHit.set(target.x * CELL, 0.82, target.z * CELL) : (wallHit ? wallHit.point : null);
+  milkSplash?.throwMilk(origin, _tmpDir, _tmpRight, hitPoint);
 
   if (target) {
     stunEnemy(target, difficulty.stun);
     stats.eggsRepelled++;
     target.mesh.scale.setScalar(0.8);
-    const nx = target.x + direction.x * 0.45 / CELL;
-    const nz = target.z + direction.z * 0.45 / CELL;
+    const nx = target.x + _tmpDir.x * 0.45 / CELL;
+    const nz = target.z + _tmpDir.z * 0.45 / CELL;
     if (clearAt(nx, target.z)) target.x = nx;
     if (clearAt(target.x, nz)) target.z = nz;
     camShake = Math.max(camShake, 0.025);
-    gameAudio.play('growl', 0.3, 0.82, spatialPan(target.x, target.z));
+    gameAudio.interruptEggVoice();
     notice(text('hit'));
   } else if (blocked) {
     notice(text('blocked'));
@@ -1642,7 +1708,7 @@ function updateInteractAndRescue(dt) {
         rescueCryClock -= dt;
         if (rescueCryClock <= 0) {
           rescueCryClock = 0.65;
-          gameAudio.cue('squeak', spatialPan(nearMouse.x, nearMouse.z));
+          gameAudio.updateMouseSong(true, 0.95, spatialPan(nearMouse.x, nearMouse.z), true);
           emitNoise(nearMouse.x, nearMouse.z, 6.2);
           micLevel = Math.max(micLevel, 0.72);
         }
@@ -1655,6 +1721,7 @@ function updateInteractAndRescue(dt) {
             milk = Math.min(MAX_MILK, milk + difficulty.rescueMilk);
             glowsticks = Math.min(MAX_GLOWSTICKS, glowsticks + 1);
             fear = Math.max(0, fear - 0.32);
+            gameAudio.updateMouseSong(false, 0, 0);
             gameAudio.play('rescue', 0.48, 1 + 0.06 * rescued);
             notice(text('save').replace('{n}', rescued));
             hud();
@@ -1718,6 +1785,9 @@ function updateGlowsticksAndDoors(dt) {
         g.group.rotation.z = 0;
       }
     }
+    if (g.lightSlot) {
+      g.lightSlot.light.position.set(g.group.position.x, g.group.position.y + 0.22, g.group.position.z);
+    }
   }
 
   // Smooth fire door swing + monster bashing rattle
@@ -1729,18 +1799,18 @@ function updateGlowsticksAndDoors(dt) {
     d.pivot.rotation.y = d.angle + (d.rattle > 0 ? Math.sin(elapsed * 55) * 0.09 * d.rattle : 0);
   }
 
-  // Emergency breaker lamps flash bright crimson during blackout
+  // Emergency breaker lamps flash bright crimson during blackout (emissive halo, zero PointLight cost)
   for (const b of breakers) {
     if (blackout > 0) {
       const flash = Math.sin(elapsed * 8) > 0;
       b.lampMat.color.setHex(flash ? 0xff2a20 : 0x450b08);
-      b.light.color.setHex(0xff2a20);
-      b.light.intensity = flash ? 3.8 : 0.4;
+      b.haloMat.color.setHex(0xff2a20);
+      b.haloMat.opacity = flash ? 0.9 : 0.12;
       b.lever.rotation.x += (0.35 - b.lever.rotation.x) * Math.min(1, dt * 6);
     } else {
       b.lampMat.color.setHex(0x4bffb0);
-      b.light.color.setHex(0x4bffb0);
-      b.light.intensity = 1.2;
+      b.haloMat.color.setHex(0x4bffb0);
+      b.haloMat.opacity = 0.45;
       b.lever.rotation.x += (-0.65 - b.lever.rotation.x) * Math.min(1, dt * 6);
     }
   }
@@ -1893,8 +1963,9 @@ function move(dt) {
     const oldX = px, oldZ = pz;
     const dx = (-Math.sin(yaw) * forward + Math.cos(yaw) * strafe) * speed * dt;
     const dz = (-Math.cos(yaw) * forward - Math.sin(yaw) * strafe) * speed * dt;
-    if (clearAt(px + dx, pz)) px += dx;
-    if (clearAt(px, pz + dz)) pz += dz;
+    const clearOfFriends = (tx, tz) => friends.every(f => Math.hypot(tx - f.x, tz - f.z) * CELL >= 0.62);
+    if (clearAt(px + dx, pz) && clearOfFriends(px + dx, pz)) px += dx;
+    if (clearAt(px, pz + dz) && clearOfFriends(px, pz + dz)) pz += dz;
     moved = Math.hypot(px - oldX, pz - oldZ) * CELL;
     stepClock += moved;
     const stride = crouching ? 1.38 : 1.15;
@@ -2087,7 +2158,7 @@ function updateEnemies(dt) {
 
     if (result.spotted && spottedNoticeCooldown === 0) {
       notice(text('spotted'));
-      gameAudio.play('growl', 0.55, 0.88, pan);
+      gameAudio.triggerEggVoice(0.95, pan);
       gameAudio.cue('stinger', pan);
       camShake = Math.max(camShake, 0.036);
       fear = Math.min(1, fear + 0.28);
@@ -2097,7 +2168,15 @@ function updateEnemies(dt) {
 
     const jitter = e.state === 'chase' && !result.frozen ? (rng() - 0.5) * 0.045 : 0;
     const bobY = result.frozen ? 0.03 : 0.03 + Math.sin(elapsed * 2 + e.phase) * 0.025;
-    e.mesh.position.set(e.x * CELL + jitter, bobY, e.z * CELL + jitter);
+    // Prevent enemy mesh from visually clipping inside player's camera at point-blank range
+    let renderX = e.x * CELL, renderZ = e.z * CELL;
+    const minKeepout = 0.72;
+    if (distMeters < minKeepout && distMeters > 0.001) {
+      const push = (minKeepout - distMeters) / distMeters;
+      renderX += (e.x - px) * CELL * push;
+      renderZ += (e.z - pz) * CELL * push;
+    }
+    e.mesh.position.set(renderX + jitter, bobY, renderZ + jitter);
     e.mesh.rotation.y = Math.atan2(e.faceX, e.faceZ);
 
     const glow = e.mesh.children[1];
@@ -2125,7 +2204,7 @@ function updateEnemies(dt) {
       stats.hitsTaken++;
       damageFlash = 0.45;
       camShake = Math.max(camShake, 0.1);
-      gameAudio.play('growl', 0.52, 0.7, pan);
+      gameAudio.triggerEggVoice(1.0, pan);
       hud();
       if (hp <= 0) {
         running = false;
@@ -2148,9 +2227,9 @@ function updateAtmosphere(dt) {
     notice(text('powerOut'));
     gameAudio.cue('power');
     camShake = Math.max(camShake, 0.024);
-    const maxDist = Math.max(1, ...fluorescents.map(f => Math.hypot(f.light.position.x - px * CELL, f.light.position.z - pz * CELL)));
+    const maxDist = Math.max(1, ...fluorescents.map(f => Math.hypot(f.xWorld - px * CELL, f.zWorld - pz * CELL)));
     for (const f of fluorescents) {
-      const dist = Math.hypot(f.light.position.x - px * CELL, f.light.position.z - pz * CELL);
+      const dist = Math.hypot(f.xWorld - px * CELL, f.zWorld - pz * CELL);
       f.offDelay = Math.max(0, (1 - dist / maxDist) * 1.15);
       f.tripped = false;
     }
@@ -2166,8 +2245,8 @@ function updateAtmosphere(dt) {
   }
 
   const lightActive = flashlightOn && battery > 0 && !hidingLocker;
-  baseLight.intensity = blackout > 0 ? 0.032 : lightActive ? 0.30 : 0.14;
-  if (scene.fog) scene.fog.density = blackout > 0 ? 0.148 : 0.088;
+  baseLight.intensity = blackout > 0 ? 0.09 : lightActive ? 0.62 : 0.32;
+  if (scene.fog) scene.fog.density = blackout > 0 ? 0.115 : 0.062;
 
   mouseCryClock -= dt;
   if (mouseCryClock <= 0 && friends.length) {
@@ -2184,18 +2263,31 @@ function updateAtmosphere(dt) {
     const source = possible.length ? pick(possible) : pick(friends);
     const isFake = fake && possible.length > 0;
     emitNoise(source.x, source.z, 7);
-    if (Math.hypot(source.x - px, source.z - pz) * CELL < 12) {
+    if (Math.hypot(source.x - px, source.z - pz) * CELL < 15) {
       const pan = spatialPan(source.x, source.z);
       const direction = relativeDirectionLabel(source.x, source.z);
       notice(text(isFake ? 'falseCry' : 'mouseCry').replace('{direction}', direction));
-      gameAudio.cue('squeak', pan);
+      // True calls sing the complete song from the start; fake mimics fade out mid-way then scratch!
+      gameAudio.playMouseSnippet(pan, 0.48, isFake ? 4.2 : 0);
       if (isFake) {
         const currentEntry = entryId;
-        setTimeout(() => { if (open && running && entryId === currentEntry) gameAudio.cue('squeak', pan); }, 190);
-        setTimeout(() => { if (open && running && entryId === currentEntry) gameAudio.cue('scratch', pan); }, 470);
+        setTimeout(() => { if (open && running && entryId === currentEntry) gameAudio.cue('scratch', pan); }, 4250);
       }
     }
-    mouseCryClock = 10 + rng() * 10;
+    mouseCryClock = 16 + rng() * 12;
+  }
+
+  // Proximity singing for nearest unrescued mouse: broad 16.5m range so songs finish cleanly without cutting off
+  let nearestFriend = null, friendDist = Infinity;
+  for (const f of friends) {
+    const fd = Math.hypot(f.x - px, f.z - pz) * CELL;
+    if (fd < friendDist) { friendDist = fd; nearestFriend = f; }
+  }
+  if (nearestFriend) {
+    const mVol = friendDist < 16.5 ? Math.pow(Math.max(0, 1 - friendDist / 16.5), 1.3) * 0.92 : 0.0001;
+    gameAudio.updateMouseSong(true, mVol, spatialPan(nearestFriend.x, nearestFriend.z));
+  } else {
+    gameAudio.updateMouseSong(false, 0, 0);
   }
 
   let nearest = Infinity, nearestEnemy = null;
@@ -2204,6 +2296,14 @@ function updateAtmosphere(dt) {
       const dist = Math.hypot(enemy.x - px, enemy.z - pz) * CELL;
       if (dist < nearest) { nearest = dist; nearestEnemy = enemy; }
     }
+  }
+  // Spatial voice for nearest active egg (naidan-voice.mp3)
+  if (nearestEnemy && (nearest < 12.5 || nearestEnemy.state === 'chase')) {
+    const baseVol = Math.pow(Math.max(0, 1 - nearest / 12.5), 1.25) * 0.92;
+    const eVol = nearestEnemy.state === 'chase' ? Math.max(0.45, baseVol) : baseVol;
+    gameAudio.updateEggVoice(true, eVol, spatialPan(nearestEnemy.x, nearestEnemy.z));
+  } else {
+    gameAudio.updateEggVoice(false, 0, 0);
   }
   const threat = Math.max(0, Math.min(1, (6.8 - nearest) / 5.4));
   const inDarkness = blackout > 0 || !lightActive;
@@ -2254,7 +2354,7 @@ function updateAtmosphere(dt) {
       phantom.mesh.position.set(phantom.x * CELL + (rng() - 0.5) * 0.06, 0.04, phantom.z * CELL + (rng() - 0.5) * 0.06);
       phantom.mesh.rotation.y = Math.atan2(dx, dz);
     }
-    if (phantom.life <= 0 || d * CELL < 1.15) {
+    if (phantom.life <= 0 || d * CELL < 1.28) {
       gameAudio.cue('phantom', spatialPan(phantom.x, phantom.z));
       camShake = Math.max(camShake, 0.055);
       damageFlash = Math.max(damageFlash, 0.2);
@@ -2264,62 +2364,74 @@ function updateAtmosphere(dt) {
 
   const pulse = (Math.sin(elapsed * (3 + threat * 2.5)) + 1) * 0.5;
   flickerCueCooldown = Math.max(0, flickerCueCooldown - dt);
+  const pxW = px * CELL, pzW = pz * CELL;
 
+  // Update ceiling fixture panels & pick the 4 nearest fixtures to drive the 4 pooled PointLights
+  const nearestFixtures = [];
   for (const fixture of fluorescents) {
     const isOut = blackout > 0 && blackoutElapsed >= fixture.offDelay;
+    const dx = fixture.xWorld - pxW, dz = fixture.zWorld - pzW;
+    const distSq = dx * dx + dz * dz;
     if (isOut && !fixture.tripped) {
       fixture.tripped = true;
-      gameAudio.cue('breaker', spatialPan(fixture.light.position.x / CELL, fixture.light.position.z / CELL));
+      if (distSq < 225) gameAudio.cue('breaker', spatialPan(fixture.xWorld / CELL, fixture.zWorld / CELL));
     }
     const flicker = fixture.faulty && (Math.sin(elapsed * 16 + fixture.phase) > 0.91 ||
       Math.sin(elapsed * 31 + fixture.phase * 2) > 0.98);
-    fixture.light.intensity = isOut ? 0.01 : flicker ? 0.16 : (rescued === GOAL && fixture.faulty ? 3.2 : 4.7) + Math.sin(elapsed * 2 + fixture.phase) * 0.35;
-    fixture.light.color.setHex(rescued === GOAL && fixture.faulty ? 0xff705c : 0xffe7a3);
     fixture.panel.material.color.setHex(
       isOut ? 0x151610 :
       flicker ? 0x26281e :
       rescued === GOAL && fixture.faulty ? 0xff9280 : 0xe8dfa5
     );
-    if (flicker && !isOut && flickerCueCooldown <= 0) {
-      const fDist = Math.hypot(fixture.light.position.x - px * CELL, fixture.light.position.z - pz * CELL);
-      if (fDist < 7) {
-        gameAudio.cue('flicker', spatialPan(fixture.light.position.x / CELL, fixture.light.position.z / CELL));
-        flickerCueCooldown = 2.2 + rng() * 2.4;
-      }
+    if (flicker && !isOut && flickerCueCooldown <= 0 && distSq < 49) {
+      gameAudio.cue('flicker', spatialPan(fixture.xWorld / CELL, fixture.zWorld / CELL));
+      flickerCueCooldown = 2.2 + rng() * 2.4;
+    }
+    if (nearestFixtures.length < ceilingLightPool.length || distSq < nearestFixtures[nearestFixtures.length - 1].distSq) {
+      nearestFixtures.push({ fixture, distSq, isOut, flicker });
+      nearestFixtures.sort((a, b) => a.distSq - b.distSq);
+      if (nearestFixtures.length > ceilingLightPool.length) nearestFixtures.pop();
     }
   }
+  for (let i = 0; i < ceilingLightPool.length; i++) {
+    const pl = ceilingLightPool[i];
+    const item = nearestFixtures[i];
+    if (!item) { pl.intensity = 0; continue; }
+    const { fixture, isOut, flicker } = item;
+    pl.position.set(fixture.xWorld, 2.66, fixture.zWorld);
+    pl.intensity = isOut ? 0.02 : flicker ? 0.28 : (rescued === GOAL && fixture.faulty ? 4.4 : 6.4) + Math.sin(elapsed * 2 + fixture.phase) * 0.35;
+    pl.color.setHex(rescued === GOAL && fixture.faulty ? 0xff705c : 0xffeaa8);
+  }
 
-  const lowBattFlicker = battery < 24 && Math.sin(elapsed * 42) > 0.78 ? 0.35 : 1;
-  const battScale = battery < 12 ? 0.45 + (battery / 12) * 0.55 : 1;
-  const torchFlutter = lightActive && (threat > 0.5 || powerClock < 1.5) && Math.sin(elapsed * 47) > 0.91 ? 0.58 : 1;
-  torch.intensity = lightActive ? (shotFlash > 0 ? 40 : 28) * battScale * lowBattFlicker * torchFlutter : 0;
+  const lowBattFlicker = battery < 24 && Math.sin(elapsed * 42) > 0.78 ? 0.42 : 1;
+  const battScale = battery < 12 ? 0.5 + (battery / 12) * 0.5 : 1;
+  const torchFlutter = lightActive && (threat > 0.5 || powerClock < 1.5) && Math.sin(elapsed * 47) > 0.91 ? 0.62 : 1;
+  torch.intensity = lightActive ? (shotFlash > 0 ? 48 : 36) * battScale * lowBattFlicker * torchFlutter : 0;
+  torch.castShadow = lightActive;
 
-  const oxygenDark = hidingLocker ? Math.max(0, (50 - breath) / 50) * 0.65 : 0;
-  const red = damageFlash > 0 ? Math.min(0.82, 0.45 + damageFlash) : threat * (0.2 + 0.14 * pulse);
-  const edge = red > 0 ? `rgba(88,6,6,${Math.min(0.98, 0.56 + red)})` : `rgba(0,0,0,${Math.min(0.98, 0.78 + fear * 0.18 + oxygenDark)})`;
-  const vig = document.querySelector('.br-vignette');
-  if (vig) vig.style.background = `radial-gradient(ellipse at center,transparent ${Math.max(8, Math.round(28 - fear * 10 - oxygenDark * 18))}%,rgba(0,0,0,.55) 68%,${edge} 100%)`;
-  const scan = document.querySelector('.br-scanlines');
-  if (scan) scan.style.opacity = String(0.5 + threat * 0.25 + fear * 0.18 + (blackout > 0 ? 0.14 : 0));
-
-  const glitchLevel = Math.min(1, threat * 0.72 + fear * 0.4 + (damageFlash > 0 ? 0.9 : 0) + (blackout > 0 ? 0.38 : 0));
-  screen.style.setProperty('--br-threat', threat.toFixed(3));
-  screen.style.setProperty('--br-fear', fear.toFixed(3));
-  screen.style.setProperty('--br-glitch', glitchLevel.toFixed(3));
-  screen.classList.toggle('glitching', glitchLevel > 0.4);
+  // Throttle DOM FX updates to ~15Hz so browser compositor stays smooth
+  domFxClock -= dt;
+  if (domFxClock <= 0) {
+    domFxClock = 0.065;
+    const oxygenDark = hidingLocker ? Math.max(0, (50 - breath) / 50) * 0.65 : 0;
+    const red = damageFlash > 0 ? Math.min(0.82, 0.45 + damageFlash) : threat * (0.2 + 0.14 * pulse);
+    const edge = red > 0 ? `rgba(88,6,6,${Math.min(0.95, 0.48 + red).toFixed(2)})` : `rgba(0,0,0,${Math.min(0.95, 0.54 + fear * 0.26 + oxygenDark).toFixed(2)})`;
+    if (vignetteEl) vignetteEl.style.background = `radial-gradient(ellipse at center,transparent ${Math.max(12, Math.round(42 - fear * 16 - oxygenDark * 22))}%,rgba(0,0,0,.38) 74%,${edge} 100%)`;
+    if (scanlinesEl) scanlinesEl.style.opacity = (0.5 + threat * 0.25 + fear * 0.18 + (blackout > 0 ? 0.14 : 0)).toFixed(2);
+    const glitchLevel = Math.min(1, threat * 0.72 + fear * 0.4 + (damageFlash > 0 ? 0.9 : 0) + (blackout > 0 ? 0.38 : 0));
+    screen.style.setProperty('--br-threat', threat.toFixed(2));
+    screen.style.setProperty('--br-fear', fear.toFixed(2));
+    screen.style.setProperty('--br-glitch', glitchLevel.toFixed(2));
+    screen.classList.toggle('glitching', glitchLevel > 0.4);
+  }
 
   threatSoundClock = Math.max(0, threatSoundClock - dt);
-  if (threat > 0.6 && threatSoundClock === 0 && nearestEnemy) {
-    gameAudio.play('growl', 0.28, 0.62, spatialPan(nearestEnemy.x, nearestEnemy.z));
-    threatSoundClock = 3.6 + rng() * 2.2;
-  }
 
   aimCheckClock -= dt;
   if (aimCheckClock <= 0 && crosshair) {
-    aimCheckClock = 0.07;
-    const origin = camera.position;
-    const dir = camera.getWorldDirection(new THREE.Vector3());
-    const locked = !hidingLocker && milk > 0 && Boolean(findShotTarget(origin, dir, MILK_RANGE, enemies, CELL).target);
+    aimCheckClock = 0.08;
+    camera.getWorldDirection(_tmpDir);
+    const locked = !hidingLocker && milk > 0 && Boolean(findShotTarget(camera.position, _tmpDir, MILK_RANGE, enemies, CELL).target);
     crosshair.classList.toggle('locked', locked);
   }
 }
@@ -2347,8 +2459,9 @@ function updateAnomalies() {
   if (!secretWall) return;
   const active = rescued === GOAL;
   secretWall.mesh.visible = active;
+  secretWall.halo.visible = active;
   secretWall.material.opacity = active ? 0.14 + 0.56 * Math.pow(Math.max(0, Math.sin(elapsed * 5)), 4) : 0;
-  secretWall.light.intensity = active ? secretWall.material.opacity * 2.6 : 0;
+  secretWall.haloMat.opacity = active ? secretWall.material.opacity * 0.85 : 0;
   const secretDistance = Math.hypot(secretWall.xWorld - px * CELL, secretWall.zWorld - pz * CELL);
   if (active && secretDistance < 5.2 && !secretWall.hinted) {
     secretWall.hinted = true;
@@ -2375,10 +2488,10 @@ function frame(t) {
   if (scareTime > 0) {
     scareTime -= dt;
     if (scareModel) {
-      scareModel.position.z = Math.min(-0.56, scareModel.position.z + dt * 5.2);
-      scareModel.position.x = (rng() - 0.5) * 0.12;
-      scareModel.position.y = -0.84 + (rng() - 0.5) * 0.1;
-      scareModel.rotation.z = (rng() - 0.5) * 0.25;
+      scareModel.position.z = Math.min(-0.82, scareModel.position.z + dt * 2.8);
+      scareModel.position.x = (rng() - 0.5) * 0.09;
+      scareModel.position.y = -0.54 + (rng() - 0.5) * 0.08;
+      scareModel.rotation.z = (rng() - 0.5) * 0.22;
     }
     if (scareTime <= 0) clearScare();
   }
@@ -2392,7 +2505,8 @@ function frame(t) {
   dustSystem?.update(dt, elapsed, px * CELL, pz * CELL, flashlightOn && battery > 0, blackout > 0);
   milkSplash?.update(dt);
 
-  ui.clock.textContent = formatTimecode(elapsed);
+  const tc = formatTimecode(elapsed);
+  if (tc !== lastClockStr) { ui.clock.textContent = tc; lastClockStr = tc; }
   objective();
   renderer.render(scene, camera);
   if (running) raf = requestAnimationFrame(frame);

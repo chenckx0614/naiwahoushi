@@ -4,8 +4,9 @@ import step2Url from './audio/step-2.ogg';
 import step3Url from './audio/step-3.ogg';
 import splash1Url from './audio/splash-1.ogg';
 import splash2Url from './audio/splash-2.ogg';
-import growl1Url from './audio/growl-1.mp3';
-import growl2Url from './audio/growl-2.mp3';
+import naishu1Url from './audio/naishu-1.mp3';
+import naishu2Url from './audio/naishu-2.mp3';
+import naidanVoiceUrl from './audio/naidan-voice.mp3';
 import rescueUrl from './audio/rescue.wav';
 import endingUrl from './bgm/end.mp3';
 
@@ -13,7 +14,8 @@ const urls = {
   ambient: [ambientUrl],
   step: [step1Url, step2Url, step3Url],
   splash: [splash1Url, splash2Url],
-  growl: [growl1Url, growl2Url],
+  mouseSong: [naishu1Url, naishu2Url],
+  eggVoice: [naidanVoiceUrl],
   rescue: [rescueUrl],
   ending: [endingUrl],
 };
@@ -25,6 +27,11 @@ export function createGameAudio() {
   let music = true, sfx = true;
   let threat = 0, fear = 0, blackout = false;
   let lastAmbientTarget = -1, lastAmbientUpdate = 0, lastHeartbeat = 0;
+
+  // Spatial continuous voice channels (prevent overlap & track real-time distance/pan)
+  let mouseChannel = null, lastMouseSongIdx = -1, mousePauseUntil = 0;
+  let eggChannel = null, eggOffset = 0, eggStartedAt = 0;
+
   const buffers = {};
   let progress = 0, playing = false;
   const progressListeners = new Set();
@@ -193,11 +200,197 @@ export function createGameAudio() {
     };
   }
 
+  function stopMouseChannel() {
+    if (!mouseChannel) return;
+    const ch = mouseChannel;
+    mouseChannel = null;
+    try { ch.source.onended = null; ch.source.stop(); } catch {}
+    ch.source.disconnect();
+    ch.gain.disconnect();
+    ch.panner?.disconnect();
+  }
+
+  function stopEggChannel(saveOffset = true) {
+    if (!eggChannel) return;
+    const ch = eggChannel;
+    if (saveOffset && context && ch.buffer?.duration) {
+      eggOffset = (eggOffset + (context.currentTime - eggStartedAt)) % ch.buffer.duration;
+    }
+    eggChannel = null;
+    try { ch.source.onended = null; ch.source.stop(); } catch {}
+    ch.source.disconnect();
+    ch.gain.disconnect();
+    ch.panner?.disconnect();
+  }
+
+  function startMouseSong(initialVol = 0.25, pan = 0) {
+    if (!sfx || !playing || !context || context.state !== 'running') return;
+    const songs = buffers.mouseSong?.filter(Boolean);
+    if (!songs?.length) return;
+    stopMouseChannel();
+    let idx = Math.floor(Math.random() * songs.length);
+    if (songs.length > 1 && idx === lastMouseSongIdx) idx = (idx + 1) % songs.length;
+    lastMouseSongIdx = idx;
+
+    const source = context.createBufferSource();
+    source.buffer = songs[idx];
+    const gain = context.createGain();
+    const now = context.currentTime;
+    // Gentle 0.85s fade-in so singing never starts abruptly
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(Math.max(0.02, initialVol), now + 0.85);
+    const panner = typeof context.createStereoPanner === 'function' ? context.createStereoPanner() : null;
+    if (panner) {
+      panner.pan.value = Math.max(-1, Math.min(1, pan));
+      source.connect(gain); gain.connect(panner); panner.connect(master);
+    } else {
+      source.connect(gain); gain.connect(master);
+    }
+    mouseChannel = { source, gain, panner, startedAt: now, fadingOut: false };
+    source.onended = () => {
+      if (mouseChannel?.source === source) {
+        stopMouseChannel();
+        mousePauseUntil = (context?.currentTime || 0) + 1.8 + Math.random() * 1.6;
+      }
+    };
+    source.start();
+  }
+
+  /* Smoothly fade out current mouse song (e.g. when mouse is rescued) */
+  function fadeOutMouseSong(duration = 0.75) {
+    if (!mouseChannel || !context) return;
+    const ch = mouseChannel;
+    if (ch.fadingOut) return;
+    ch.fadingOut = true;
+    const now = context.currentTime;
+    ch.gain.gain.cancelScheduledValues(now);
+    ch.gain.gain.setValueAtTime(Math.max(0.0001, ch.gain.gain.value), now);
+    ch.gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    setTimeout(() => {
+      if (mouseChannel === ch) stopMouseChannel();
+    }, duration * 1000 + 40);
+  }
+
+  /* Continuously tracks nearest lost mouse: lets each song play completely with smooth distance & stereo pan */
+  function updateMouseSong(active, volume = 0, pan = 0, forceStart = false) {
+    if (!playing || !sfx || !context || context.state !== 'running') return;
+    const now = context.currentTime;
+
+    if (!active) {
+      if (mouseChannel) fadeOutMouseSong(0.75);
+      return;
+    }
+
+    if (!mouseChannel) {
+      // Only start a new song once player is reasonably close or rescue triggers it
+      if ((volume > 0.04 && now >= mousePauseUntil) || forceStart) {
+        startMouseSong(Math.max(0.08, volume), pan);
+      }
+      return;
+    }
+
+    if (mouseChannel.fadingOut) return;
+    // Keep the song playing smoothly to completion while adjusting volume by distance
+    // (Wait until initial 0.85s fade-in finishes before overriding gain target)
+    if (now - mouseChannel.startedAt > 0.9) {
+      mouseChannel.gain.gain.setTargetAtTime(Math.max(0.0001, Math.min(1.0, volume)), now, 0.25);
+    }
+    if (mouseChannel.panner) {
+      mouseChannel.panner.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), now, 0.1);
+    }
+  }
+
+  /* Plays from the start of a random mouse song with gentle fade-in/out for distant or mimic calls */
+  function playMouseSnippet(pan = 0, volume = 0.5, duration = 0) {
+    if (!sfx || !playing || !context || context.state !== 'running') return;
+    if (mouseChannel) return; // Never overlap if mouse is already singing
+    const songs = buffers.mouseSong?.filter(Boolean);
+    if (!songs?.length) return;
+    const buf = songs[Math.floor(Math.random() * songs.length)];
+    const playLen = duration > 0 ? Math.min(buf.duration, duration) : buf.duration;
+    const source = context.createBufferSource();
+    source.buffer = buf;
+    const gain = context.createGain();
+    const now = context.currentTime;
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(volume, now + 0.85);
+    if (playLen < buf.duration - 0.1) {
+      gain.gain.setValueAtTime(volume, now + Math.max(1.0, playLen - 0.8));
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + playLen);
+    }
+    source.connect(gain);
+    const panner = connectWithPan(gain, pan);
+    source.start(now, 0, playLen + 0.05);
+    source.onended = () => { source.disconnect(); gain.disconnect(); panner?.disconnect(); };
+  }
+
+  function startEggChannel(initialVol = 0.3, pan = 0) {
+    if (!sfx || !playing || !context || context.state !== 'running') return;
+    const buf = buffers.eggVoice?.[0];
+    if (!buf) return;
+    stopEggChannel(true);
+    const source = context.createBufferSource();
+    source.buffer = buf;
+    source.loop = true;
+    const gain = context.createGain();
+    gain.gain.setValueAtTime(0.0001, context.currentTime);
+    gain.gain.setTargetAtTime(Math.max(0.0001, initialVol), context.currentTime, 0.1);
+    const panner = typeof context.createStereoPanner === 'function' ? context.createStereoPanner() : null;
+    if (panner) {
+      panner.pan.value = Math.max(-1, Math.min(1, pan));
+      source.connect(gain); gain.connect(panner); panner.connect(master);
+    } else {
+      source.connect(gain); gain.connect(master);
+    }
+    eggStartedAt = context.currentTime;
+    eggChannel = { source, gain, panner, buffer: buf };
+    source.start(0, eggOffset % buf.duration);
+  }
+
+  /* Continuously tracks nearest active egg: plays naidan-voice.mp3 smoothly with distance & stereo pan */
+  function updateEggVoice(active, volume = 0, pan = 0) {
+    if (!playing || !sfx || !context || context.state !== 'running') return;
+    if (!active || volume <= 0.015) {
+      if (eggChannel) {
+        const now = context.currentTime;
+        eggChannel.gain.gain.setTargetAtTime(0.0001, now, 0.18);
+        if (eggChannel.gain.gain.value < 0.008) stopEggChannel(true);
+      }
+      return;
+    }
+    if (!eggChannel) {
+      startEggChannel(volume, pan);
+      return;
+    }
+    const now = context.currentTime;
+    eggChannel.gain.gain.setTargetAtTime(Math.min(1.05, volume), now, 0.1);
+    if (eggChannel.panner) {
+      eggChannel.panner.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), now, 0.08);
+    }
+  }
+
+  function triggerEggVoice(volume = 0.85, pan = 0) {
+    if (!playing || !sfx || !context || context.state !== 'running') return;
+    if (!eggChannel) {
+      startEggChannel(volume, pan);
+    } else {
+      const now = context.currentTime;
+      eggChannel.gain.gain.setTargetAtTime(Math.min(1.1, volume), now, 0.05);
+      if (eggChannel.panner) eggChannel.panner.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), now, 0.05);
+    }
+  }
+
+  function interruptEggVoice() {
+    stopEggChannel(true);
+  }
+
   function playEnding() {
     if (!music || !context || context.state !== 'running' || !buffers.ending?.[0]) return 0;
     if (ambientSource) { ambientSource.stop(); ambientSource.disconnect(); ambientSource = null; }
     ambientGain?.disconnect(); ambientGain = null;
     stopHum();
+    stopMouseChannel();
+    stopEggChannel(false);
     const source = context.createBufferSource();
     const gain = context.createGain();
     source.buffer = buffers.ending[0];
@@ -592,6 +785,8 @@ export function createGameAudio() {
 
   function pause() {
     playing = false;
+    stopMouseChannel();
+    stopEggChannel(true);
     context?.suspend().catch(() => {});
   }
 
@@ -599,12 +794,16 @@ export function createGameAudio() {
     if (ambientSource) { ambientSource.stop(); ambientSource.disconnect(); ambientSource = null; }
     ambientGain?.disconnect(); ambientGain = null;
     stopHum();
+    stopMouseChannel();
+    stopEggChannel(false);
+    eggOffset = 0;
     pause();
   }
 
   function setPreferences(prefs) {
     music = prefs?.music !== false;
     sfx = prefs?.sfx !== false;
+    if (!sfx) { stopMouseChannel(); stopEggChannel(true); }
     if (ambientGain) ambientGain.gain.value = music ? 0.44 + threat * 0.14 + (blackout ? 0.04 : 0) : 0;
     if (humGain) humGain.gain.value = (music && !blackout) ? 0.028 : 0;
     if (music) startAmbient();
@@ -638,5 +837,8 @@ export function createGameAudio() {
     }
   }
 
-  return { prepare, start, pause, stop, play, playEnding, cue, setPreferences, setThreat };
+  return {
+    prepare, start, pause, stop, play, playEnding, cue, setPreferences, setThreat,
+    updateMouseSong, playMouseSnippet, updateEggVoice, triggerEggVoice, interruptEggVoice,
+  };
 }
